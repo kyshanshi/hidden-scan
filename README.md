@@ -70,7 +70,7 @@ for report in scan_path("report.pdf"):
 
 **PDF**: each page is drawn, and the text in the file is compared with what can be seen on the drawing. That finds text in any colour that blends in and text covered by a box or a picture, and leaves white text on a dark slide alone. Also the invisible rendering mode, transparent and tiny text, text outside the page, annotations, form fields, layers that are switched off, embedded files, JavaScript and document properties. Fonts that draw one letter and store another, and replacement text for screen readers (`/ActualText`) that says something else than the page.
 
-**HTML, Markdown, XML and SVG**: comments, the `hidden` attribute, elements hidden with inline CSS or by simple rules in the page's own `<style>`, text in the colour of its background, elements that are not displayed such as `<template>`, long text in attributes, and Markdown's `[//]: # (comments)`.
+**HTML, Markdown, XML and SVG**: comments, also in scripts and style sheets, the `hidden` attribute, elements hidden with inline CSS or by simple rules in the page's own `<style>`, text in the colour of its background, elements that are not displayed such as `<template>`, long text in attributes, and Markdown's `[//]: # (comments)`.
 
 **All text**: zero-width characters, direction overrides, and tag characters and variation selectors that spell out a message. Joined emoji, Arabic and Indic joiners and similar normal uses are not reported.
 
@@ -84,7 +84,7 @@ A clean result means that none of the tricks above were found, not that a file i
 - Binary Office files (doc, xls, xlsb, ppt) are not supported. They are listed as not checked.
 - E-mail (eml, mbox) is only read as plain text: invisible characters are found, but hidden parts of a web page in it, encoded text and attachments are not, and the message can still count as clean.
 - PDF: a font is only reported if most of its letters look wrong, so a few exchanged letters are not found. Only A to Z and digits are compared. Ornate script fonts and symbol fonts can be reported by mistake: 6 of 414 fonts were in a test.
-- HTML: external style sheets, complex CSS selectors and anything done by scripts are not taken into account.
+- HTML: external style sheets, complex CSS selectors and anything done by scripts are not taken into account. Text in the code of a script is not reported.
 - Word and RTF: page positions are only checked for drawn objects, not for paragraphs moved with frames or negative indents.
 - PowerPoint: the look of text in diagrams and charts, and what animations hide, are not checked. White text on a picture or gradient is taken to be readable.
 - Excel: text behind a picture or shape and text cut off by a narrow column are not found. `--visible-text` writes numbers without their format, except for dates.

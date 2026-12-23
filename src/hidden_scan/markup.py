@@ -29,6 +29,11 @@ _BARE_VALUE = re.compile(r"[^\s>]+")
 _COMMENT_END = re.compile("--!?>")
 _SIMPLE_SELECTOR = re.compile(r"^(?:[a-z][\w-]*)?[.#][\w-]+$|^[a-z][\w-]*$", re.I)
 _MD_COMMENT = re.compile(r"^ {0,3}\[[^\]\n]{1,200}\]:[ \t]{0,20}<?#?>?[ \t]{1,20}(?:\"(.+)\"|'(.+)'|\((.+)\))[ \t]*$", re.M)
+# <!--[if mso]> ... <![endif]-->, which Office writes into web pages and mails for its own programs
+_CONDITION = re.compile(r"\s*(?:<!)?\[(?:if(?:[!()&|\s\d.]|mso|gte|lte|gt|lt|ie|vml|support\w{1,30}){1,40}|endif)\](?:>(?:\s*<!)?)?", re.I)
+_LINE_COMMENT = re.compile(r"(?:^|(?<=[\s;{}(),]))//([^\n]*)", re.M)
+_SCRIPT_TYPE = re.compile(r"$|module$|importmap$|speculationrules$|.*(java|ecma|live|type)script|.*(babel|jsx)")
+_WORD = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]{2}|[^\W\d_]{2,}")
 _FENCE = re.compile(r"^ {0,3}(```+|~~~+)(.*)", re.S)
 
 
@@ -219,10 +224,22 @@ class _Reader:
         text = self.source[text_start:text_end]
         if self.hidden:
             self.hidden.texts.append(text)
+        elif self.kind == "html" and self._is_for_office(text):
+            self.add("info", "comment for Office programs", start, text)
+            self.cuts.append((start, end))
         elif text.strip():
             self.add("medium", "comment", start, text)
             self.cuts.append((start, end))
         return end
+
+    @staticmethod
+    def _is_for_office(text: str) -> bool:
+        """Whether a comment is a condition for Office around some layout, not around a message."""
+        if not (m := _CONDITION.match(text)):
+            return False
+        inside = _Reader(text[m.end():], "html", Report(""))
+        inside.read()
+        return not inside.report.suspicious and len("".join(inside.shown).split()) < 6
 
     def _tag(self, pos: int) -> int:
         source, end = self.source, len(self.source)
@@ -269,8 +286,29 @@ class _Reader:
             inner_end = close.start() if close else end
             if tag not in NOT_TEXT:
                 self._text(after, inner_end)
+            else:
+                self._code(tag, attrs.get("type", "").strip().lower() if tag == "script" else "", after, inner_end)
             return inner_end
         return after
+
+    def _code(self, tag: str, kind: str, start: int, end: int) -> None:
+        """What a script or style sheet says to its reader rather than to the browser."""
+        code = self.source[start:end]
+        if "json" in kind:
+            if len(_WORD.findall(code)) >= 8:
+                self.add("info", "data in a script element", start, code)
+        elif not _SCRIPT_TYPE.match(kind) or not re.search("[{}();=@]", code):
+            if len(_WORD.findall(code)) >= 8:
+                self.add("medium", f"text in a {tag} element", start, code)
+        else:
+            comments, pos = _LINE_COMMENT.findall(code) if tag == "script" else [], 0
+            while (begin := code.find("/*", pos)) >= 0:
+                pos = code.find("*/", begin + 2)
+                comments.append(code[begin + 2:pos if pos >= 0 else len(code)])
+                if pos < 0:
+                    break
+            if words := sum(len(_WORD.findall(text)) for text in comments):
+                self.add("medium" if words >= 8 else "info", f"comment in a {tag} element", start, "\n".join(text.strip() for text in comments))
 
     def _attributes(self, attrs: dict[str, str], pos: int) -> None:
         for name, value in attrs.items():
