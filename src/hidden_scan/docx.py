@@ -14,12 +14,15 @@ WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 VML = "urn:schemas-microsoft-com:vml"
+R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
 # "Strict" files use other namespaces for the same elements
 STRICT = {
     "http://purl.oclc.org/ooxml/wordprocessingml/main": W,
     "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing": WP,
     "http://purl.oclc.org/ooxml/drawingml/main": A,
+    "http://purl.oclc.org/ooxml/officeDocument/relationships": R,
+    "http://purl.oclc.org/ooxml/presentationml/main": "http://schemas.openxmlformats.org/presentationml/2006/main",
     "http://purl.oclc.org/ooxml/drawingml/picture": "http://schemas.openxmlformats.org/drawingml/2006/picture",
 }
 MAX_UNPACKED = 500 * 1024 * 1024
@@ -56,6 +59,22 @@ def parse(xml: bytes) -> ET.Element:
         for key in [k for k in el.attrib if k.startswith("{http://purl.oclc.org/")]:
             el.set(_transitional(key), el.attrib.pop(key))
     return root
+
+
+def xml_parts(z: zipfile.ZipFile):
+    """The XML parts of a package. They can have any name, so what a part begins with counts as well."""
+    for info in z.infolist():
+        name = info.filename.lower()
+        if name.endswith(".xml"):
+            yield info.filename, parse(z.read(info))
+        elif not name.endswith((".rels", ".vml", ".svg", "/")):
+            with z.open(info) as f:
+                if not f.read(100).lstrip(b"\xef\xbb\xbf\xff\xfe\0 \t\r\n").startswith(b"<"):
+                    continue
+            try:
+                yield info.filename, parse(z.read(info))
+            except ET.ParseError:      # something else, such as a web page
+                continue
 
 
 def _transitional(name: str) -> str:
@@ -287,19 +306,14 @@ def scan(data: bytes, report: Report) -> None:
     # Go by what is inside a part, not by its name: a document can call its parts anything
     parts: list[tuple[str, ET.Element]] = []
     styles = Styles(None)
-    for n in names:
-        if not n.lower().endswith(".xml"):
-            continue
-        root = parse(z.read(n))
+    for n, root in xml_parts(z):
         tag = root.tag.removeprefix(f"{{{W}}}")
         if tag == "styles" and "glossary" not in n:
             styles = Styles(root)
         elif tag in PART_LABELS:
             parts.append((tag, root))
-        elif n.lower().startswith("customxml/") and "props" not in n.lower():
-            text = " ".join("".join(root.itertext()).split())
-            if text:
-                report.add("medium" if len(text) > 200 else "info", "custom XML data", "not shown in the document", text)
+        else:
+            scan_custom_xml(n, root, report)
     order = list(PART_LABELS)
     parts.sort(key=lambda p: order.index(p[0]))
     body = next((root for tag, root in parts if tag == "document"), None)
@@ -323,9 +337,9 @@ def scan(data: bytes, report: Report) -> None:
                 report.add("medium", "building block text", where, text, "not shown in the document")
         else:
             _scan_paragraphs(root, where, styles, page, report)
-            _scan_objects(root, where, report)
-    _scan_properties(z, names, report)
-    _scan_package(z, names, report)
+            scan_objects(root, where, report)
+    scan_properties(z, names, report)
+    scan_package(z, names, report)
 
 
 def other_files(z: zipfile.ZipFile, folder: str = "word/") -> list[zipfile.ZipInfo]:
@@ -413,7 +427,7 @@ def _scan_paragraphs(root: ET.Element, part: str, styles: Styles, page: colour.R
                 report.visible.append(clean)
 
 
-def _scan_objects(root: ET.Element, part: str, report: Report) -> None:
+def scan_objects(root: ET.Element, part: str, report: Report) -> None:
     number = 0
     for el in root.iter():
         if el.tag.endswith(("}docPr", "}cNvPr")):
@@ -435,7 +449,13 @@ def _scan_objects(root: ET.Element, part: str, report: Report) -> None:
                            f"{part}, floating object {number}, {name} offset {cm:.1f} cm", text)
 
 
-def _scan_properties(z: zipfile.ZipFile, names: list[str], report: Report) -> None:
+def scan_custom_xml(name: str, root: ET.Element, report: Report) -> None:
+    if name.lower().startswith("customxml/") and "props" not in name.lower():
+        if text := " ".join("".join(root.itertext()).split()):
+            report.add("medium" if len(text) > 200 else "info", "custom XML data", "not shown in the document", text)
+
+
+def scan_properties(z: zipfile.ZipFile, names: list[str], report: Report) -> None:
     limits = {"title": 150, "subject": 80, "keywords": 80, "description": 80, "category": 80, "contentStatus": 80,
               "Manager": 80, "HyperlinkBase": 80}
     for n in ("docProps/core.xml", "docProps/app.xml"):
@@ -458,7 +478,7 @@ def _scan_properties(z: zipfile.ZipFile, names: list[str], report: Report) -> No
                            f"property {i}", text, "", label)
 
 
-def _scan_package(z: zipfile.ZipFile, names: list[str], report: Report) -> None:
+def scan_package(z: zipfile.ZipFile, names: list[str], report: Report) -> None:
     low = [n.lower() for n in names]
     if any("vbaproject" in n for n in low):
         report.add("high", "macros (VBA)", "the file", note="do not enable them; their text was not checked")

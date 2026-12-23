@@ -152,6 +152,12 @@ def test_the_strict_variant_of_the_format_is_read_too():
     assert kinds(scan(archive(parts))) == ["hidden font effect"]
 
 
+def test_parts_can_have_any_name():
+    header = f"<w:hdr {NS}>{para(run(SECRET, WHITE))}</w:hdr>"
+    for name in ("word/header1.xml", "word/header1.dat", "other/header"):
+        assert ("high", SECRET) in [(f.level, f.text) for f in scan_bytes(docx(para(run("Shown")), extra={name: header}), "a.docx")[0].findings]
+
+
 def test_renaming_does_not_help():
     data = docx(para(run(SECRET, "<w:vanish/>")), main="word/other.xml")
     assert kinds(scan(data, "notes.txt")) == ["hidden font effect"]
