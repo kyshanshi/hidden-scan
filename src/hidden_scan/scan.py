@@ -51,6 +51,8 @@ def scan_bytes(data: bytes, name: str, _depth: int = 0) -> list[Report]:
             names = z.namelist()
             if ext in WORD or any(n.startswith("word/") for n in names):
                 docx.scan(data, report)
+                if not report.not_checked:
+                    return [report, *_scan_members(z, docx.other_files(z), name, _depth)]
             elif any(n.startswith(("ppt/", "xl/")) for n in names) or "mimetype" in names and b"opendocument" in z.read("mimetype"):
                 report.not_checked, report.unsupported = "this type is not supported", True
             else:
@@ -81,14 +83,16 @@ def _decode(data: bytes) -> str | None:
 
 
 def _scan_zip(z: zipfile.ZipFile, name: str, depth: int) -> list[Report]:
-    if depth >= MAX_DEPTH:
-        return [Report(name, not_checked="too many archives inside each other")]
     if sum(i.file_size for i in z.infolist()) > MAX_ARCHIVE:
         return [Report(name, not_checked="unpacks to more than 1 GB")]
+    return _scan_members(z, [i for i in z.infolist() if not i.is_dir()], name, depth) or [Report(name)]
+
+
+def _scan_members(z: zipfile.ZipFile, members: list[zipfile.ZipInfo], name: str, depth: int) -> list[Report]:
+    if members and depth >= MAX_DEPTH:
+        return [Report(name, not_checked="too many archives inside each other")]
     reports = []
-    for info in z.infolist():
-        if info.is_dir():
-            continue
+    for info in members:
         inner = f"{name}!{info.filename}"
         if info.flag_bits & 1:
             reports.append(Report(inner, not_checked="password protected"))
@@ -96,4 +100,4 @@ def _scan_zip(z: zipfile.ZipFile, name: str, depth: int) -> list[Report]:
             reports.append(Report(inner, not_checked="larger than 200 MB"))
         else:
             reports += scan_bytes(z.read(info), inner, depth + 1)
-    return reports or [Report(name)]
+    return reports

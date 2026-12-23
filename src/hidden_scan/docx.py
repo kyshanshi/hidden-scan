@@ -38,6 +38,12 @@ PART_LABELS = {"document": "body", "hdr": "header", "ftr": "footer", "footnotes"
 LOADED_ON_OPEN = {"attachedTemplate": "template", "image": "image", "oleObject": "object", "frame": "frame",
                   "subDocument": "subdocument", "aFChunk": "imported content", "video": "video", "audio": "audio"}
 
+# Where Word keeps the parts of a document, and the namespaces of the XML it writes there
+FOLDERS = ("[content_types].xml", "_rels/", "word/", "docprops/", "docmetadata/", "customxml/", "customui/",
+           "_xmlsignatures/", "package/")
+OFFICE_XML = ("{http://schemas.openxmlformats.org/", "{http://schemas.microsoft.com/", "{urn:schemas-microsoft-com:",
+              "{http://purl.oclc.org/ooxml/", "{http://www.w3.org/2000/09/xmldsig#}", "{http://www.w3.org/2003/InkML}")
+
 
 def w(tag: str) -> str:
     return f"{{{W}}}{tag}"
@@ -320,6 +326,37 @@ def scan(data: bytes, report: Report) -> None:
             _scan_objects(root, where, report)
     _scan_properties(z, names, report)
     _scan_package(z, names, report)
+
+
+def other_files(z: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
+    """Files in the package that are not part of the document, so that scan() says nothing about them."""
+    return [i for i in z.infolist() if not i.is_dir() and not _is_part(z, i)]
+
+
+def _is_part(z: zipfile.ZipFile, info: zipfile.ZipInfo) -> bool:
+    """Goes by the content as well: a web page does not become part of a document by being put into word/."""
+    name = info.filename.lower()
+    if info.flag_bits & 1:      # password protected
+        return False
+    root = ""
+    if is_xml := name.endswith((".xml", ".rels", ".psmdcp", ".svg")):
+        try:
+            with z.open(info) as f:
+                root = next(ET.iterparse(f, events=("start",)))[1].tag
+        except (ET.ParseError, StopIteration):
+            return False
+        if _transitional(root).removeprefix(f"{{{W}}}") in (*PART_LABELS, "styles"):
+            return True
+    if not name.startswith(FOLDERS):
+        return False
+    if "/embeddings/" in name or is_xml and name.startswith("customxml/") and "props" not in name:
+        return True             # scan() reports these itself
+    if is_xml:
+        return root.startswith(OFFICE_XML) or "/media/" in name and root == "{http://www.w3.org/2000/svg}svg"
+    with z.open(info) as f:
+        start = f.read(8192)
+    can_be_scanned = b"\0" not in start or start.startswith((b"PK\x03\x04", b"%PDF-", b"\xff\xfe", b"\xfe\xff"))
+    return not start or not can_be_scanned      # pictures, fonts, macros and the like
 
 
 def _scan_paragraphs(root: ET.Element, part: str, styles: Styles, page: colour.RGB, report: Report) -> None:

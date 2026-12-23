@@ -9,6 +9,9 @@ NS = (f'xmlns:w="{W}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006
       'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml"')
 RELS = "http://schemas.openxmlformats.org/package/2006/relationships"
 OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+CORE = 'xmlns="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:d="urn:d"'
+CUSTOM = 'xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"'
+BINARY = b"\x01\0\x02"
 
 
 def run(text, props=""):

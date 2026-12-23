@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from makers import NS, archive, docx, para, pdf, rels, run
+from makers import BINARY, CORE, CUSTOM, NS, archive, docx, para, pdf, rels, run
 
 from hidden_scan.cli import main
 
@@ -18,9 +18,9 @@ def files(tmp_path):
                 f"<w:r><w:instrText>{WORD}</w:instrText></w:r>")
     (tmp_path / "a.docx").write_bytes(docx(body, styles, {
         "word/comments.xml": f'<w:comments {NS}><w:comment w:author="{WORD}">{para(run(WORD))}</w:comment></w:comments>',
-        f"word/embeddings/{WORD}.bin": "x", f"word/media/{WORD}.png": "x", f"customXml/{WORD}.xml": f"<{WORD}>{WORD}</{WORD}>",
-        "docProps/core.xml": f"<c xmlns:d='urn:d'><d:title>{WORD}</d:title><d:{WORD}>{WORD * 30}</d:{WORD}></c>",
-        "docProps/custom.xml": f"<p><property name='{WORD}'><v>{WORD}</v></property></p>",
+        f"word/embeddings/{WORD}.bin": BINARY, f"word/media/{WORD}.png": BINARY, f"customXml/{WORD}.xml": f"<{WORD}>{WORD}</{WORD}>",
+        "docProps/core.xml": f"<c {CORE}><d:title>{WORD}</d:title><d:{WORD}>{WORD * 30}</d:{WORD}></c>",
+        "docProps/custom.xml": f"<p {CUSTOM}><property name='{WORD}'><v>{WORD}</v></property></p>",
         "word/_rels/document.xml.rels": rels((WORD, f"http://{WORD}.example", 'TargetMode="External"')),
     }))
     (tmp_path / "broken.docx").write_bytes(docx(f"<w:{WORD}><"))

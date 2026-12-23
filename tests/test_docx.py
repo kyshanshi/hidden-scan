@@ -1,5 +1,5 @@
 import pytest
-from makers import NS, archive, docx, para, rels, run, table
+from makers import BINARY, CORE, CUSTOM, NS, archive, docx, para, rels, run, table
 
 from hidden_scan import scan_bytes
 
@@ -128,10 +128,10 @@ def test_other_places_text_can_be_kept():
         "word/header1.xml": f"<w:hdr {NS}>{para(run(SECRET, WHITE))}</w:hdr>",
         "word/footnotes.xml": f"<w:footnotes {NS}><w:footnote>{para(run('A note'))}</w:footnote></w:footnotes>",
         "word/glossary/document.xml": f"<w:glossaryDocument {NS}>{para(run(SECRET))}</w:glossaryDocument>",
-        "word/vbaProject.bin": "x", "word/embeddings/a.bin": "x", "word/media/image1.png": "x",
+        "word/vbaProject.bin": BINARY, "word/embeddings/a.bin": BINARY, "word/media/image1.png": BINARY,
         "customXml/item1.xml": f"<data>{SECRET}</data>",
-        "docProps/core.xml": f"<core xmlns:d='urn:d'><d:title>{SECRET}</d:title><d:creator>{'long ' * 30}</d:creator></core>",
-        "docProps/custom.xml": f"<Properties><property name='Note'><v>{SECRET}</v></property></Properties>",
+        "docProps/core.xml": f"<core {CORE}><d:title>{SECRET}</d:title><d:creator>{'long ' * 30}</d:creator></core>",
+        "docProps/custom.xml": f"<Properties {CUSTOM}><property name='Note'><v>{SECRET}</v></property></Properties>",
         "word/_rels/document.xml.rels": rels(("attachedTemplate", "http://example.com/t.dotm", 'TargetMode="External"'),
                                              ("hyperlink", "http://example.com", 'TargetMode="External"'),
                                              ("aFChunk", "chunk.html", "")),
