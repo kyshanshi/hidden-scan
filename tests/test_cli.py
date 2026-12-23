@@ -1,7 +1,8 @@
 import json
 
 import pytest
-from makers import BINARY, CORE, CUSTOM, NS, PNS, archive, box, docx, fill, para, pdf, pptx, rels, run, slide, words
+from makers import (BINARY, CORE, CUSTOM, NS, PNS, SNS, archive, box, cell, docx, fill, look, para, pdf, pptx, rels, run, sheet, slide,
+                    words, xlsx)
 
 from hidden_scan.cli import main
 
@@ -34,6 +35,16 @@ def files(tmp_path):
             "ppt/comments/comment1.xml": f'<p:cmLst {PNS}><p:cm name="{WORD}"><p:text>{WORD}</p:text></p:cm></p:cmLst>',
             "ppt/tags/tag1.xml": f'<p:tagLst {PNS}><p:tag name="{WORD}" val="{WORD}"/></p:tagLst>',
             f"ppt/embeddings/{WORD}.bin": BINARY, f"ppt/media/{WORD}.png": BINARY}))
+    drawing = PNS.replace("presentationml/2006/main", "drawingml/2006/spreadsheetDrawing")
+    (tmp_path / "f.xlsx").write_bytes(xlsx(
+        sheet(cell("A1", WORD, 1) + cell("B1", WORD + "\u200b"), (cell("A2", WORD), 'hidden="1"'), cell("A3", f'<f>"{WORD * 9}"</f>'),
+              after=f'<dataValidations><dataValidation prompt="{WORD}"/></dataValidations><headerFooter><oddHeader>{WORD}</oddHeader></headerFooter>'),
+        sheet(cell("A1", WORD)), states=["", "hidden"], looks=[look('<color theme="0"/>')],
+        names=f'<definedName name="{WORD}" comment="{WORD}">"{WORD}"</definedName>', links=[("drawing", "../drawings/drawing1.xml", "")], extra={
+            "xl/drawings/drawing1.xml": f"<p:wsDr {drawing}><p:oneCellAnchor>{named}</p:oneCellAnchor></p:wsDr>",
+            "xl/comments1.xml": f'<comments {SNS}><authors><author>{WORD}</author></authors><commentList><comment ref="{WORD}" authorId="0">'
+                                f"<text><t>{WORD}</t></text></comment></commentList></comments>",
+            "xl/sharedStrings.xml": f"<sst {SNS}><si><t>{WORD}</t></si></sst>", f"xl/media/{WORD}.png": BINARY}))
     (tmp_path / "b.html").write_text(f'<!-- {WORD} --><p hidden class="{WORD}" id="{WORD}">{WORD}</p><!{WORD}><?{WORD}?>'
                                      f'<style>.{WORD}{{display:none}}</style><b class="{WORD}">{WORD}</b>', "utf-8")
     (tmp_path / "c.md").write_text(f"[{WORD}]: # ({WORD})\n{WORD}\u200b\n", "utf-8")
@@ -59,7 +70,7 @@ def files(tmp_path):
 def test_a_report_never_quotes_the_file(files, capsys, options):
     assert main([str(files), *options]) == 1
     out, err = capsys.readouterr()
-    assert out.count("a.docx") == out.count("e.pptx") == out.count("c.md") == 1
+    assert out.count("a.docx") == out.count("e.pptx") == out.count("f.xlsx") == out.count("c.md") == 1
     assert WORD.lower() not in (out + err).lower()
 
 
@@ -90,7 +101,7 @@ def test_exit_codes(tmp_path, capsys):
 
 
 @pytest.mark.parametrize("name, content", [
-    ("a.xlsx", archive({"xl/workbook.xml": "<workbook/>"})),
+    ("a.xlsb", archive({"xl/workbook.bin": b"\x83\x01\0"})),
     ("a.odt", archive({"mimetype": "application/vnd.oasis.opendocument.text", "content.xml": "<a/>"})),
     ("a.rtf", b"{\\rtf1 Shown}"),
     ("a.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(600)),

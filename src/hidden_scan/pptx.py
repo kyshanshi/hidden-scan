@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import colorsys
 import io
-import posixpath
 import zipfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -64,40 +63,23 @@ def _pair(el: ET.Element | None, first: str, second: str) -> tuple[int, int]:
 class Package:
     def __init__(self, z: zipfile.ZipFile):
         self.z = z
-        self.names = set(z.namelist())
         self.parts = dict(docx.xml_parts(z))
 
     def links(self, name: str) -> dict[str, tuple[str, str]]:
-        """What a part refers to: the kind and the name of the other part for each id."""
-        folder, _, file = name.rpartition("/")
-        rels = f"{folder}/_rels/{file}.rels".lstrip("/")
-        if rels not in self.names:
-            return {}
-        return {rel.get("Id") or "": ((rel.get("Type") or "").rsplit("/", 1)[-1],
-                                      posixpath.normpath(posixpath.join("/", folder, rel.get("Target") or "")).lstrip("/"))
-                for rel in ET.fromstring(self.z.read(rels)) if rel.get("TargetMode") != "External"}
+        return docx.links(self.z, name)
 
     def linked(self, name: str, kind: str) -> str:
         return next((target for k, target in self.links(name).values() if k == kind and target in self.parts), "")
 
 
 class Look:
-    """Where a slide, layout or master takes its colours, positions and text sizes from."""
+    """Where the objects on a slide, layout or master take their colours, positions and text sizes from."""
 
-    def __init__(self, package: Package, name: str, default_text: ET.Element | None):
-        self.root = package.parts[name]
-        self.default_text = default_text
-        self.layout = self.master = None
+    def __init__(self, root: ET.Element, theme: ET.Element | None = None, layout: ET.Element | None = None,
+                 master: ET.Element | None = None, default_text: ET.Element | None = None):
+        self.root, self.layout, self.master, self.default_text = root, layout, master, default_text
         self.colours: dict[str, colour.RGB] = {}
         self.solid_backgrounds: list[bool] = []
-        master = name
-        if self.root.tag == p("sld"):
-            name = package.linked(name, "slideLayout")
-            self.layout = package.parts.get(name)
-        if self.root.tag != p("sldMaster"):
-            master = package.linked(name, "slideMaster") if name else ""
-            self.master = package.parts.get(master)
-        theme = package.parts.get(package.linked(master, "theme")) if master else None
         if theme is not None:
             for el in theme.iterfind(f"{a('themeElements')}/{a('clrScheme')}/*"):
                 if rgb := self.colour(el)[0]:
@@ -105,11 +87,22 @@ class Look:
             fills = theme.find(f"{a('themeElements')}/{a('fmtScheme')}/{a('bgFillStyleLst')}")
             self.solid_backgrounds = [_local(el) == "solidFill" for el in fills] if fills is not None else []
         meaning = {"bg1": "lt1", "tx1": "dk1", "bg2": "lt2", "tx2": "dk2"}
-        for root in (self.master, self.layout, self.root):
-            if root is not None:
-                meaning.update(_colour_map(root))
+        for source in (master, layout, root):
+            if source is not None:
+                meaning.update(_colour_map(source))
         self.colours.update({k: self.colours[v] for k, v in meaning.items() if v in self.colours})
-        self.models = [_placeholders(root) for root in (self.layout, self.master)]
+        self.models = [_placeholders(source) for source in (layout, master)]
+
+    @classmethod
+    def of(cls, package: Package, name: str, default_text: ET.Element | None) -> Look:
+        """The look of a slide, layout or master of a presentation."""
+        root, layout, master = package.parts[name], "", ""
+        if root.tag == p("sld"):
+            name = layout = package.linked(name, "slideLayout")
+        if root.tag != p("sldMaster"):
+            name = master = package.linked(name, "slideMaster") if name else ""
+        theme = package.linked(name, "theme") if name else ""
+        return cls(root, *(package.parts.get(n) for n in (theme, layout, master)), default_text)
 
     def colour(self, parent: ET.Element | None) -> tuple[colour.RGB | None, float]:
         """The colour named inside an element such as <a:solidFill>, and how opaque it is."""
@@ -367,7 +360,7 @@ def _reasons(rpr: ET.Element | None, inherited: tuple[Paint, float], behind: col
 
 
 def _scan_text(body: ET.Element, where: str, item: Item, look: Look, behind, report: Report, note: str = "",
-               own_colour: bool = True) -> None:
+               own_colour: bool = True, unsure: str = "") -> None:
     fit = body.find(f"{a('bodyPr')}/{a('normAutofit')}")
     shrink = _share(fit.get("fontScale")) if fit is not None else 1
     for para in body.iter(a("p")):
@@ -396,7 +389,8 @@ def _scan_text(body: ET.Element, where: str, item: Item, look: Look, behind, rep
                 visible.append(text)
         for key, texts in groups:
             if (text := "".join(texts)).strip() or invisible.count(text):
-                report.add("high", key, where, text)
+                doubt = unsure if key == "text colour matches the background" else ""
+                report.add("medium" if doubt else "high", key, where, text, doubt)
         text = "".join(visible)
         report.add_invisible(text, where)
         if (clean := invisible.strip(text)).strip():
@@ -405,7 +399,9 @@ def _scan_text(body: ET.Element, where: str, item: Item, look: Look, behind, rep
             report.visible.append(clean)
 
 
-def _scan_slide(look: Look, slide: str, size: tuple[int, int], report: Report) -> None:
+def scan_slide(look: Look, slide: str, size: tuple[int, int] | None, report: Report, unsure: str = "") -> None:
+    """Checks the objects on a slide, or on a sheet of a workbook, which has no size. `unsure` tells why the background
+    may be another one."""
     items = _items(look)
     page = look.background()
     solid = sorted((i for i in items if i.paint not in (None, NONE) and not i.hidden and i.rect),
@@ -414,13 +410,14 @@ def _scan_slide(look: Look, slide: str, size: tuple[int, int], report: Report) -
         where, rect = f"{slide}, object {number}", item.rect
         text = _text(item.el)
         graphic = _local(item.el) == "graphicFrame"        # the text of charts and diagrams is stored elsewhere
+        doubt = ""
         if look.root.tag != p("sld") and _placeholder(item.el) is not None:
             for line in text.split("\n"):                  # prompts such as "Click to add text"
                 if len(line) > 200:
                     report.add("medium", "long text in a placeholder of a layout", where, line, "not shown on the slides")
                 report.add_invisible(line, where)
             continue
-        away = rect and (rect[2] <= 0 or rect[3] <= 0 or rect[0] >= size[0] or rect[1] >= size[1])
+        away = size and rect and (rect[2] <= 0 or rect[3] <= 0 or rect[0] >= size[0] or rect[1] >= size[1])
         if (item.hidden or away) and (text or graphic):
             report.add("high" if text else "medium", "hidden object" if item.hidden else "object placed off the slide",
                        where, text, "" if text else "a chart, diagram or the like")
@@ -429,13 +426,13 @@ def _scan_slide(look: Look, slide: str, size: tuple[int, int], report: Report) -
         behind, note = item.paint, ""
         if behind in (None, NONE):
             below = [i for i in solid if i.level < item.level and rect and i.covers(rect, 0.5)]
-            behind = max(below, key=lambda i: i.level).paint if below else page
+            behind, doubt = (max(below, key=lambda i: i.level).paint, "") if below else (page, unsure)
         if rect and any(i.level > item.level and i.covers(rect, 0.99) for i in solid):
             note = "text covered by another object"
         table = item.el.find(f"{a('graphic')}/{a('graphicData')}/{a('tbl')}")
         if table is None:
             if (body := item.el.find(p("txBody"))) is not None:
-                _scan_text(body, where, item, look, behind, report, note)
+                _scan_text(body, where, item, look, behind, report, note, unsure=doubt)
             continue
         style = table.findtext(f"{a('tblPr')}/{a('tableStyleId')}")
         plain = not style or style in PLAIN_TABLES
@@ -500,7 +497,7 @@ def scan(data: bytes, report: Report) -> None:
                 report.add("medium", "hidden slide", label, text, "skipped during the presentation")
             else:
                 report.add("high", "slide that is not part of the presentation", label, text)
-        _scan_slide(Look(package, name, default_text), label, size, report)
+        scan_slide(Look.of(package, name, default_text), label, size, report)
         docx.scan_objects(part, label, report)
         for link in part.iter():
             if _local(link) in ("hlinkClick", "hlinkHover", "hlinkMouseOver") and len(tip := link.get("tooltip") or "") > 100:

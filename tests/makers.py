@@ -108,6 +108,51 @@ def pptx(*slides, extra=None, layout=(), master=(), links=()):
     return archive({**parts, **(extra or {})})
 
 
+S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+SNS = f'xmlns="{S}" xmlns:r="{OFFICE}"'
+
+
+def cell(ref, text, style=0):
+    """A cell with its text in it, or with ready-made XML such as <v>5</v>."""
+    if text.startswith("<"):
+        return f'<c r="{ref}" s="{style}">{text}</c>'
+    return f'<c r="{ref}" s="{style}" t="inlineStr"><is><t>{text}</t></is></c>'
+
+
+def sheet(*rows, before="", after=""):
+    """Each row is its content, or a pair of its content and its attributes."""
+    out = "".join(f"<row {row[1]}>{row[0]}</row>" if isinstance(row, tuple) else f"<row>{row}</row>" for row in rows)
+    return f"<worksheet {SNS}>{before}<sheetData>{out}</sheetData>{after}</worksheet>"
+
+
+def look(font="", fill="", code=""):
+    """The formatting of a cell: XML for its font and fill, and a number format."""
+    return font, fill and f'<patternFill patternType="solid"><fgColor {fill}/></patternFill>', code
+
+
+def xlsx(*sheets, looks=(), states=(), extra=None, links=(), names="", rules=()):
+    """A workbook. `looks` are the styles 1, 2, ... and `links` are the relations of the first sheet."""
+    looks = [look(), *looks]
+    states = [*states, *[""] * (len(sheets) - len(states))]
+    entries = "".join(f'<sheet name="S{i}" sheetId="{i}" state="{state or "visible"}" r:id="r{i}"/>' for i, state in enumerate(states))
+    parts = {
+        "[Content_Types].xml": "<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'/>",
+        "xl/workbook.xml": f"<workbook {SNS}><sheets>{entries}</sheets><definedNames>{names}</definedNames></workbook>",
+        "xl/_rels/workbook.xml.rels": rels(*[("worksheet", f"worksheets/sheet{i}.xml", "") for i in range(1, len(sheets) + 1)],
+                                           ("theme", "theme/theme1.xml", "")),
+        "xl/theme/theme1.xml": THEME,
+        "xl/styles.xml": (
+            f"<styleSheet {SNS}><numFmts>" + "".join(f'<numFmt numFmtId="{170 + i}" formatCode="{c}"/>' for i, (_, _, c) in enumerate(looks))
+            + "</numFmts><fonts>" + "".join(f"<font>{f}</font>" for f, _, _ in looks) + "</fonts><fills>"
+            + "".join(f"<fill>{f}</fill>" for _, f, _ in looks) + "</fills><cellXfs>"
+            + "".join(f'<xf numFmtId="{170 + i if c else 0}" fontId="{i}" fillId="{i}"/>' for i, (_, _, c) in enumerate(looks))
+            + f"</cellXfs><dxfs>{''.join(rules)}</dxfs></styleSheet>"),
+        "xl/worksheets/_rels/sheet1.xml.rels": rels(*links),
+        **{f"xl/worksheets/sheet{i}.xml": content for i, content in enumerate(sheets, 1)},
+    }
+    return archive({**parts, **(extra or {})})
+
+
 def pdf(draw, **metadata):
     """A one-page PDF. draw(page) puts something on it."""
     import pymupdf

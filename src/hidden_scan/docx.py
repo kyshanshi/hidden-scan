@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import posixpath
 import re
 import xml.etree.ElementTree as ET
 import zipfile
@@ -22,6 +23,8 @@ STRICT = {
     "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing": WP,
     "http://purl.oclc.org/ooxml/drawingml/main": A,
     "http://purl.oclc.org/ooxml/officeDocument/relationships": R,
+    "http://purl.oclc.org/ooxml/spreadsheetml/main": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+    "http://purl.oclc.org/ooxml/drawingml/spreadsheetDrawing": "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing",
     "http://purl.oclc.org/ooxml/presentationml/main": "http://schemas.openxmlformats.org/presentationml/2006/main",
     "http://purl.oclc.org/ooxml/drawingml/picture": "http://schemas.openxmlformats.org/drawingml/2006/picture",
 }
@@ -61,20 +64,38 @@ def parse(xml: bytes) -> ET.Element:
     return root
 
 
-def xml_parts(z: zipfile.ZipFile):
+def xml_parts(z: zipfile.ZipFile, read=lambda z, info: parse(z.read(info))):
     """The XML parts of a package. They can have any name, so what a part begins with counts as well."""
     for info in z.infolist():
         name = info.filename.lower()
         if name.endswith(".xml"):
-            yield info.filename, parse(z.read(info))
+            yield info.filename, read(z, info)
         elif not name.endswith((".rels", ".vml", ".svg", "/")):
             with z.open(info) as f:
                 if not f.read(100).lstrip(b"\xef\xbb\xbf\xff\xfe\0 \t\r\n").startswith(b"<"):
                     continue
             try:
-                yield info.filename, parse(z.read(info))
+                yield info.filename, read(z, info)
             except ET.ParseError:      # something else, such as a web page
                 continue
+
+
+def root_tag(z: zipfile.ZipFile, info: zipfile.ZipInfo) -> str:
+    """What a part is, without reading all of it."""
+    with z.open(info) as f:
+        return _transitional(next(ET.iterparse(f, events=("start",)))[1].tag)
+
+
+def links(z: zipfile.ZipFile, name: str) -> dict[str, tuple[str, str]]:
+    """What a part refers to: the kind and the name of the other part for each id."""
+    folder, _, file = name.rpartition("/")
+    try:
+        rels = z.read(f"{folder}/_rels/{file}.rels".lstrip("/"))
+    except KeyError:
+        return {}
+    return {rel.get("Id") or "": ((rel.get("Type") or "").rsplit("/", 1)[-1],
+                                  posixpath.normpath(posixpath.join("/", folder, rel.get("Target") or "")).lstrip("/"))
+            for rel in ET.fromstring(rels) if rel.get("TargetMode") != "External"}
 
 
 def _transitional(name: str) -> str:
@@ -355,11 +376,10 @@ def _is_part(z: zipfile.ZipFile, info: zipfile.ZipInfo, folder: str) -> bool:
     root = ""
     if is_xml := name.endswith((".xml", ".rels", ".psmdcp", ".svg")):
         try:
-            with z.open(info) as f:
-                root = next(ET.iterparse(f, events=("start",)))[1].tag
+            root = root_tag(z, info)
         except (ET.ParseError, StopIteration):
             return False
-        if _transitional(root).removeprefix(f"{{{W}}}") in (*PART_LABELS, "styles"):
+        if root.removeprefix(f"{{{W}}}") in (*PART_LABELS, "styles"):
             return True
     if not name.startswith((folder, *FOLDERS)):
         return False

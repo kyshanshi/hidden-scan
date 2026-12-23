@@ -1,6 +1,6 @@
 """Files that are packed together with a Word document but are not part of it."""
 import pytest
-from makers import NS, archive, box, docx, para, pptx, run, slide, words
+from makers import NS, archive, box, cell, docx, para, pptx, run, sheet, slide, words, xlsx
 
 from hidden_scan import scan_bytes
 
@@ -65,14 +65,17 @@ def test_the_usual_parts_of_a_document_are_not_reported_as_other_files():
     assert sorted((f.level, f.kind) for f in report.findings) == [("info", "pictures"), ("medium", "embedded files")]
 
 
-def test_other_files_next_to_a_presentation_are_scanned():
-    reports = scan_bytes(pptx(slide(box(words("Shown"))), extra={"notes.html": HTML, "ppt/media/image1.png": PNG}), "a.pptx")
-    assert [(r.name, r.suspicious, r.not_checked) for r in reports] == [("a.pptx", False, ""), ("a.pptx!notes.html", True, "")]
+@pytest.mark.parametrize("data, folder", [(pptx(slide(box(words("Shown"))), extra={"notes.html": HTML, "ppt/media/image1.png": PNG}), "ppt/"),
+                                          (xlsx(sheet(cell("A1", "Shown")), extra={"notes.html": HTML, "xl/media/image1.png": PNG}), "xl/")],
+                         ids=["pptx", "xlsx"])
+def test_other_files_next_to_other_documents_are_scanned(data, folder):
+    [document, page] = scan_bytes(data, "mixed.zip")
+    assert document.visible == ["Shown"] and not document.suspicious and not document.not_checked
+    assert page.name == "mixed.zip!notes.html" and page.suspicious
 
 
-@pytest.mark.parametrize("folder", ["xl/"])
-def test_other_files_next_to_an_unsupported_document_are_scanned(folder):
-    reports = scan_bytes(archive({f"{folder}a.xml": f'<a xmlns="{OFFICE}/a"/>', "notes.html": HTML}), "mixed.zip")
+def test_other_files_next_to_an_unsupported_document_are_scanned():
+    reports = scan_bytes(archive({"xl/workbook.bin": b"\x83\x01\0", "notes.html": HTML}), "mixed.zip")
     assert [r.name for r in reports] == ["mixed.zip", "mixed.zip!notes.html"]
     assert reports[0].not_checked and reports[1].suspicious
 
@@ -80,8 +83,8 @@ def test_other_files_next_to_an_unsupported_document_are_scanned(folder):
 def test_the_parts_of_an_unsupported_document_are_not_listed_one_by_one():
     vml = '<xml xmlns:v="urn:schemas-microsoft-com:vml"><v:shape><br></v:shape></xml>'
     parts = {"[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
-             "xl/workbook.xml": f'<workbook xmlns="{OFFICE}/main"/>', "xl/drawings/vmlDrawing1.vml": vml,
+             "xl/workbook.bin": b"\x83\x01\0", "xl/drawings/vmlDrawing1.vml": vml,
              "xl/media/image1.png": PNG, "xl/printerSettings/printerSettings1.bin": b"P\0r\0",
              "docProps/app.xml": f'<Properties xmlns="{OFFICE}/extended-properties"/>'}
-    [report] = scan_bytes(archive(parts), "book.xlsx")
+    [report] = scan_bytes(archive(parts), "book.xlsb")
     assert report.not_checked
