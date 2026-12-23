@@ -68,8 +68,17 @@ def files(tmp_path):
         rf"{{\*\userprops{{\propname {WORD}}}{{\staticval {WORD}}}}}{{\header\v {WORD}}}\pard {{\cf1 {WORD}}}{{\deleted {WORD}}}{WORD}\u8203?\par"
         rf"{{\field{{\*\fldinst {WORD}}}{{\fldrslt {WORD}}}}}{{\shp{{\*\shpinst\shpleft-9000{names}{{\shptxt {WORD}}}}}{{\shprslt {WORD}2}}}}"
         rf"\uc99\u8226 {(WORD + ' ') * 16}}}{WORD}", "ascii")
+    extra = f"Content-Description: {(WORD + ' ') * 9}\nX-{WORD}: {(WORD + ' ') * 9}\n"
+    message = (f"From: {WORD}\nTo: {WORD}\nSubject: {WORD}\u200b\nSubject: {WORD}\n{extra}X-Spam-{WORD}: {(WORD + ' ') * 9}\nMIME-Version: 1.0\n"
+               f"Content-Type: multipart/mixed; boundary={WORD}\n\n{WORD}\n--{WORD}\nContent-Type: multipart/alternative; boundary=b\n{extra}\n"
+               f"--b\nContent-Type: text/plain; name={WORD}\n\n{(WORD + ' ') * 9}\u200b\n--b\nContent-Type: text/html\n\n<p hidden>{WORD}</p>{WORD}\n"
+               f"--b--\n{WORD}\n--{WORD}\nContent-Type: text/{WORD}\nContent-Transfer-Encoding: base64\n\n{WORD} {WORD} {WORD}\nQUJD\n"
+               f"--{WORD}\nContent-Type: multipart/{WORD}\n\n{WORD}\n--{WORD}\nContent-Type: message/external-body; name={WORD}\n\n{WORD}\n--{WORD}--\n")
+    (tmp_path / "k.eml").write_text(message, "utf-8")
+    (tmp_path / "l.eml").write_text(f"From: a\nContent-Type: message/rfc822\n\n{message}", "utf-8")
     (tmp_path / "b.html").write_text(f'<!-- {WORD} --><p hidden class="{WORD}" id="{WORD}">{WORD}</p><!{WORD}><?{WORD}?>'
-                                     f'<style>.{WORD}{{display:none}}</style><b class="{WORD}">{WORD}</b>', "utf-8")
+                                     f'<style>/* {(WORD + " ") * 9}*/.{WORD}{{display:none}}</style><script type="{WORD}">{(WORD + " ") * 9}</script>'
+                                     f'<!--[if mso]>{WORD}<![endif]--><b class="{WORD}">{WORD}</b>', "utf-8")
     (tmp_path / "c.md").write_text(f"[{WORD}]: # ({WORD})\n{WORD}\u200b\n", "utf-8")
     try:
         import pymupdf  # noqa: F401

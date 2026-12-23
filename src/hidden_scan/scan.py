@@ -7,7 +7,7 @@ import re
 import zipfile
 from pathlib import Path
 
-from . import docx, markup, odf, pdf, pptx, rtf, xlsx
+from . import docx, mail, markup, odf, pdf, pptx, rtf, xlsx
 from .report import Report
 
 MAX_FILE = 200 * 1024 * 1024
@@ -71,8 +71,10 @@ def scan_bytes(data: bytes, name: str, _depth: int = 0) -> list[Report]:
             pdf.scan(data, report)
         elif m := re.match(rb"(\xef\xbb\xbf)?\s*(?=\{\\rt)", data):
             rtf.scan(data[m.end():], report)
-        elif data.startswith(b"\xd0\xcf\x11\xe0"):       # .doc, .xls, .ppt and .msg
+        elif data.startswith((b"\xd0\xcf\x11\xe0", b"\x78\x9f\x3e\x22")):       # .doc, .xls, .ppt and .msg; winmail.dat
             report.not_checked = "this type is not supported"
+        elif mail.is_mail(data, ext):
+            return mail.scan(data, name, lambda inner, inner_name: _scan_inner(inner, inner_name, _depth))
         elif (text := _decode(data)) is None:
             report.not_checked, report.no_document = "this type is not supported", True
         else:
@@ -86,6 +88,12 @@ def scan_bytes(data: bytes, name: str, _depth: int = 0) -> list[Report]:
     except Exception as e:       # one damaged file must not stop the scan or pass as clean
         report.not_checked = f"damaged or unusual file ({type(e).__name__})"
     return [report]
+
+
+def _scan_inner(data: bytes, name: str, depth: int) -> list[Report]:
+    if depth >= MAX_DEPTH:
+        return [Report(name, not_checked="too many archives inside each other")]
+    return scan_bytes(data, name, depth + 1)
 
 
 def _decode(data: bytes) -> str | None:

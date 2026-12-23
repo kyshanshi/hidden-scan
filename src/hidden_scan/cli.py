@@ -16,7 +16,7 @@ EPILOG = "Exit code: 0 nothing suspicious, 1 something suspicious found, 2 a doc
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="hidden-scan", epilog=EPILOG,
                                  description="Find text in documents that people cannot see but AI models can read.")
-    ap.add_argument("paths", nargs="+", metavar="PATH", help="files or folders; zip files are searched too")
+    ap.add_argument("paths", nargs="+", metavar="PATH", help="files or folders; zip files and e-mails are searched too")
     ap.add_argument("--show", action="store_true",
                     help="also print the hidden text. For people: do not give this output to an AI model")
     ap.add_argument("--json", action="store_true", help="print the result as JSON")
