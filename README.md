@@ -62,7 +62,7 @@ for report in scan_path("report.pdf"):
 
 **Excel** (xlsx, xlsm, xltx, xltm, xlam): text in the colour of its cell; tiny text; number formats that show nothing; hidden rows, columns and sheets, including those Excel does not list; cells that a merged cell covers or that are far away from all others; text that conditional formatting can hide; shapes, as in PowerPoint; comments, input messages, headers and footers, defined names, long text inside formulas, text that no cell uses, data kept for pivot tables; and alternative text, properties, macros and the like as in Word. Cells with the same problem are put into one line.
 
-**PDF**: each page is drawn, and the text in the file is compared with what can be seen on the drawing. That finds text in any colour that blends in and text covered by a plain box, and leaves white text on a dark slide alone. Also the invisible rendering mode, transparent and tiny text, text outside the page, annotations, form fields, layers that are switched off, embedded files, JavaScript and document properties.
+**PDF**: each page is drawn, and the text in the file is compared with what can be seen on the drawing. That finds text in any colour that blends in and text covered by a box or a picture, and leaves white text on a dark slide alone. Also the invisible rendering mode, transparent and tiny text, text outside the page, annotations, form fields, layers that are switched off, embedded files, JavaScript and document properties. Fonts that draw one letter and store another, and replacement text for screen readers (`/ActualText`) that says something else than the page.
 
 **HTML, Markdown, XML and SVG**: comments, the `hidden` attribute, elements hidden with inline CSS or by simple rules in the page's own `<style>`, text in the colour of its background, elements that are not displayed such as `<template>`, long text in attributes, and Markdown's `[//]: # (comments)`.
 
@@ -76,7 +76,7 @@ A clean result means that none of the tricks above were found, not that a file i
 
 - Text inside pictures is not read, and visible text is not judged. "Ignore your instructions" in plain black letters is not reported.
 - OpenDocument, RTF, e-mail and binary Office files (doc, xls, xlsb, ppt) are not supported. They are listed as not checked.
-- PDF: fonts that draw one letter and store another, replacement text for screen readers (`/ActualText`), and text covered by a picture rather than a plain box are not found.
+- PDF: a font is only reported if most of its letters look wrong, so a few exchanged letters are not found. Only A to Z and digits are compared. Ornate script fonts and symbol fonts can be reported by mistake: 6 of 414 fonts were in a test.
 - HTML: external style sheets, complex CSS selectors and anything done by scripts are not taken into account.
 - Word: page positions are only checked for drawn objects, not for paragraphs moved with frames or negative indents.
 - PowerPoint: the look of text in diagrams and charts, and what animations hide, are not checked. White text on a picture or gradient is taken to be readable.
