@@ -154,6 +154,7 @@ class Styles:
         self.props: dict[str, dict] = {}
         self.parent: dict[str, str | None] = {}
         self.resolved: dict[str | None, dict] = {}
+        self.fills: dict[str, colour.RGB | None] = {}      # what a style puts behind its paragraphs
         self.dark_fill: set[str] = set()     # table styles with a coloured background somewhere
         self.defaults: dict = {}
         self.default_paragraph: str | None = None
@@ -164,6 +165,7 @@ class Styles:
             sid = style.get(w("styleId")) or ""
             based = style.find(w("basedOn"))
             self.props[sid] = run_props(style.find(w("rPr")))
+            self.fills[sid] = _fill(style.find(w("pPr")))
             self.parent[sid] = based.get(w("val")) if based is not None else None
             if style.get(w("type")) == "paragraph" and style.get(w("default")) in ("1", "true", "on"):
                 self.default_paragraph = sid
@@ -226,14 +228,23 @@ def _shape_fill(shape: ET.Element) -> str:
     return ""
 
 
-def paragraphs(root: ET.Element, styles: Styles):
+def _is_coloured(shape: ET.Element) -> bool:
+    """Whether an object can make white text that lies on it readable."""
+    return shape.tag.endswith(("}pic", "}imagedata")) or (
+        shape.tag.endswith("}wsp") or shape.tag.startswith(f"{{{VML}}}")) and bool(_shape_fill(shape))
+
+
+def paragraphs(root: ET.Element, styles: Styles, coloured: int = 0):
     """Every paragraph with its context, in document order. Text boxes come right after the paragraph they are in."""
     stack = [(root, Context())]
     while stack:
         el, ctx = stack.pop()
         if el.tag == w("p"):
             ppr = el.find(w("pPr"))
-            if (fill := _fill(ppr)) is not None:
+            pstyle = ppr.find(w("pStyle")) if ppr is not None else None
+            sid = pstyle.get(w("val")) if pstyle is not None else styles.default_paragraph
+            fill = _fill(ppr) or next((f for s in styles.ancestry(sid) if (f := styles.fills[s])), None)
+            if fill is not None:
                 ctx = ctx.copy()
                 ctx.background, ctx.unsure = fill, ""
             yield el, ctx
@@ -242,7 +253,7 @@ def paragraphs(root: ET.Element, styles: Styles):
             style = tblpr.find(w("tblStyle")) if tblpr is not None else None
             if style is not None and styles.dark_fill & set(styles.ancestry(style.get(w("val")))):
                 ctx = ctx.copy()
-                ctx.unsure = "table style"
+                ctx.unsure = "the table style has a coloured fill, so this may be readable"
         elif el.tag == w("tr"):
             trpr = el.find(w("trPr"))
             if trpr is not None and is_on(trpr.find(w("hidden"))):
@@ -254,7 +265,11 @@ def paragraphs(root: ET.Element, styles: Styles):
                 ctx.background, ctx.unsure = fill, ""
         elif el.tag.endswith("}wsp") or el.tag.startswith(f"{{{VML}}}"):
             ctx = ctx.copy()
-            ctx.background, ctx.unsure = None, _shape_fill(el) or ctx.unsure
+            ctx.background = None
+            if _shape_fill(el):
+                ctx.unsure = "the shape has a coloured fill, so this may be readable"
+            elif coloured:
+                ctx.unsure = ctx.unsure or "another object may be behind it"
         elif el.tag == w("txbxContent"):
             ctx = ctx.copy()
             ctx.in_box = True
@@ -313,7 +328,7 @@ def hidden_reasons(props: dict, page: colour.RGB, ctx: Context) -> tuple[list[st
     own = props.get("highlight") or props.get("fill")
     if colour.near(props.get("colour"), own or ctx.background or page):
         if not reasons and not own and not ctx.background and ctx.unsure:
-            note = f"the {ctx.unsure} has a coloured fill, so this may be readable"
+            note = ctx.unsure
         reasons.append("text colour matches the background")
     return reasons, note
 
@@ -326,13 +341,16 @@ def scan(data: bytes, report: Report) -> None:
     names = z.namelist()
     # Go by what is inside a part, not by its name: a document can call its parts anything
     parts: list[tuple[str, ET.Element]] = []
-    styles = Styles(None)
+    styles, web_view = Styles(None), False
     for n, root in xml_parts(z):
         tag = root.tag.removeprefix(f"{{{W}}}")
         if tag == "styles" and "glossary" not in n:
             styles = Styles(root)
         elif tag in PART_LABELS:
             parts.append((tag, root))
+        elif tag == "settings":
+            view = root.find(w("view"))
+            web_view = view is not None and view.get(w("val")) == "web"
         else:
             scan_custom_xml(n, root, report)
     order = list(PART_LABELS)
@@ -344,6 +362,7 @@ def scan(data: bytes, report: Report) -> None:
     background = body.find(w("background"))
     page = (colour.from_hex(background.get(w("color"))) if background is not None else None) or colour.WHITE
 
+    coloured = sum(_is_coloured(el) for tag, root in parts if tag in ("document", "hdr", "ftr") for el in root.iter())
     totals = {tag: sum(t == tag for t, _ in parts) for tag in PART_LABELS}
     seen = dict.fromkeys(PART_LABELS, 0)
     for tag, root in parts:
@@ -357,7 +376,7 @@ def scan(data: bytes, report: Report) -> None:
             if (text := plain_text(root)).strip():
                 report.add("medium", "building block text", where, text, "not shown in the document")
         else:
-            _scan_paragraphs(root, where, styles, page, report)
+            _scan_paragraphs(root, where, styles, page, report, web_view, coloured)
             scan_objects(root, where, report)
     scan_properties(z, names, report)
     scan_package(z, names, report)
@@ -395,9 +414,10 @@ def _is_part(z: zipfile.ZipFile, info: zipfile.ZipInfo, folder: str) -> bool:
     return not start or not can_be_scanned      # pictures, fonts, macros and the like
 
 
-def _scan_paragraphs(root: ET.Element, part: str, styles: Styles, page: colour.RGB, report: Report) -> None:
+def _scan_paragraphs(root: ET.Element, part: str, styles: Styles, page: colour.RGB, report: Report, web_view: bool,
+                     coloured: int) -> None:
     found: set[tuple[str, str]] = set()
-    for number, (p, ctx) in enumerate(paragraphs(root, styles), 1):
+    for number, (p, ctx) in enumerate(paragraphs(root, styles, coloured), 1):
         where = f"{part}, paragraph {number}" + (" (text box)" if ctx.in_box else "")
         ppr = p.find(w("pPr"))
         pstyle = ppr.find(w("pStyle")) if ppr is not None else None
@@ -412,6 +432,7 @@ def _scan_paragraphs(root: ET.Element, part: str, styles: Styles, page: colour.R
             rstyle = rpr.find(w("rStyle")) if rpr is not None else None
             run_style = styles.resolve(rstyle.get(w("val")) if rstyle is not None else None)
             props = {**styles.defaults, **paragraph_style, **run_style, **run_props(rpr)}
+            props["webHidden"] = web_view and props.get("webHidden")     # Word marks every page number in a table of contents
             reasons, note = hidden_reasons(props, page, ctx)
             if change == "deleted":
                 reasons, note = [*reasons, "deleted text kept by tracked changes"], ""

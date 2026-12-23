@@ -27,7 +27,6 @@ def test_an_ordinary_document_is_clean():
     ("<w:vanish/>", "hidden font effect"),
     ('<w:vanish w:val="1"/>', "hidden font effect"),
     ("<w:specVanish/>", "hidden font effect"),
-    ("<w:webHidden/>", "hidden in web view"),
     (WHITE, "text colour matches the background"),
     ('<w:color w:val="FAFAFA"/>', "text colour matches the background"),
     ('<w:color w:val="auto" w:themeColor="background1"/>', "text colour matches the background"),
@@ -167,3 +166,28 @@ def test_a_document_without_text_is_not_called_clean():
     assert scan(archive({"word/styles.xml": f"<w:styles {NS}/>"})).not_checked
     assert scan(b"not a zip").not_checked
     assert scan(docx("<broken")).not_checked
+
+
+def test_text_that_only_the_web_view_hides():
+    """Word marks the page numbers of a table of contents like this."""
+    body = para(run("Introduction"), run("12", "<w:webHidden/>"))
+    assert scan(docx(body)).findings == []
+    report = scan(docx(body, extra={"word/settings.xml": f'<w:settings {NS}><w:view w:val="web"/></w:settings>'}))
+    assert [(f.level, f.kind, f.text) for f in report.findings] == [("high", "hidden in web view", "12")]
+
+
+def test_white_text_that_may_lie_on_another_object_is_only_medium():
+    box = f'<w:r><wps:wsp><wps:spPr/><wps:txbx><w:txbxContent>{para(run(SECRET, WHITE))}</w:txbxContent></wps:txbx></wps:wsp></w:r>'
+    dark = '<w:r><wps:wsp><wps:spPr><a:solidFill><a:srgbClr val="102040"/></a:solidFill></wps:spPr></wps:wsp></w:r>'
+    assert [f.level for f in scan(docx(para(box))).findings] == ["high"]
+    [finding] = scan(docx(para(dark, box))).findings
+    assert (finding.level, finding.note) == ("medium", "another object may be behind it")
+
+
+def test_the_background_of_a_paragraph_can_come_from_its_style():
+    styles = (f'<w:style w:type="paragraph" w:styleId="Dark"><w:pPr>{BLUE_CELL}</w:pPr><w:rPr>{WHITE}</w:rPr></w:style>'
+              '<w:style w:type="paragraph" w:styleId="Child"><w:basedOn w:val="Dark"/></w:style>')
+    child = '<w:pStyle w:val="Child"/>'
+    assert scan(docx(para(run("Readable"), props=child), styles)).findings == []
+    [finding] = scan(docx(para(run(SECRET, '<w:color w:val="1F4E79"/>'), props=child), styles)).findings
+    assert (finding.level, finding.text) == ("high", SECRET)
