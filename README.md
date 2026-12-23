@@ -1,5 +1,7 @@
 # hidden-scan
 
+[![Tests](https://github.com/kyshanshi/hidden-scan/actions/workflows/tests.yml/badge.svg)](https://github.com/kyshanshi/hidden-scan/actions/workflows/tests.yml)
+
 Finds text in documents that people cannot see but AI models can read.
 
 A document can look harmless and still carry instructions for the AI model that is asked to summarise it: white text on a white page, a hidden paragraph, an HTML comment, characters that take up no space. This is known as indirect prompt injection. hidden-scan is a small program that checks a file **before** a model gets to see it. It uses no AI itself and sends nothing anywhere.
