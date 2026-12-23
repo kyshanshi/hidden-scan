@@ -56,7 +56,7 @@ class Report:
     findings: list[Finding] = field(default_factory=list)
     visible: list[str] = field(default_factory=list)
     not_checked: str = ""     # why the file could not be checked; empty if it was
-    unsupported: bool = False  # not checked because of its type, not because something went wrong
+    no_document: bool = False  # not checked because it is a picture, a program or the like, not a document
 
     def add(self, level: str, kind: str, where: str, text: str = "", note: str = "", label: str = "") -> None:
         self.findings.append(Finding(level, kind, where, text, note, label))

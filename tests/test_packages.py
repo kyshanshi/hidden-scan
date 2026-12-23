@@ -6,6 +6,7 @@ from hidden_scan import scan_bytes
 
 HTML = "<!doctype html><p hidden>secret words</p>"
 XHTML = '<html xmlns="http://www.w3.org/1999/xhtml"><p hidden="hidden">secret words</p></html>'
+OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006"
 PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
 
 
@@ -40,14 +41,13 @@ def test_documents_inside_each_other_do_not_go_on_forever():
 
 
 def test_the_usual_parts_of_a_document_are_not_reported_as_other_files():
-    office = "http://schemas.openxmlformats.org/officeDocument/2006"
     parts = {
         "_rels/.rels": '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>',
-        "docProps/app.xml": f'<Properties xmlns="{office}/extended-properties"/>',
+        "docProps/app.xml": f'<Properties xmlns="{OFFICE}/extended-properties"/>',
         "docProps/thumbnail.jpeg": b"\xff\xd8\xff\xe0\0\x10JFIF\0",
         "docMetadata/LabelInfo.xml": '<labelList xmlns="http://schemas.microsoft.com/office/2020/mipLabelMetadata"/>',
         "customXml/item1.xml": '<b:Sources xmlns:b="urn:example"/>',
-        "customXml/itemProps1.xml": f'<ds:datastoreItem xmlns:ds="{office}/customXml"/>',
+        "customXml/itemProps1.xml": f'<ds:datastoreItem xmlns:ds="{OFFICE}/customXml"/>',
         "_xmlsignatures/origin.sigs": "",
         "_xmlsignatures/sig1.xml": '<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"/>',
         "word/settings.xml": f"<w:settings {NS}/>",
@@ -63,3 +63,20 @@ def test_the_usual_parts_of_a_document_are_not_reported_as_other_files():
     [report] = scan_bytes(docx(para(run("Shown")), extra=parts), "file.docx")
     assert not report.not_checked
     assert sorted((f.level, f.kind) for f in report.findings) == [("info", "pictures"), ("medium", "embedded files")]
+
+
+@pytest.mark.parametrize("folder", ["xl/", "ppt/"])
+def test_other_files_next_to_an_unsupported_document_are_scanned(folder):
+    reports = scan_bytes(archive({f"{folder}a.xml": f'<a xmlns="{OFFICE}/a"/>', "notes.html": HTML}), "mixed.zip")
+    assert [r.name for r in reports] == ["mixed.zip", "mixed.zip!notes.html"]
+    assert reports[0].not_checked and reports[1].suspicious
+
+
+def test_the_parts_of_an_unsupported_document_are_not_listed_one_by_one():
+    vml = '<xml xmlns:v="urn:schemas-microsoft-com:vml"><v:shape><br></v:shape></xml>'
+    parts = {"[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+             "xl/workbook.xml": f'<workbook xmlns="{OFFICE}/main"/>', "xl/drawings/vmlDrawing1.vml": vml,
+             "xl/media/image1.png": PNG, "xl/printerSettings/printerSettings1.bin": b"P\0r\0",
+             "docProps/app.xml": f'<Properties xmlns="{OFFICE}/extended-properties"/>'}
+    [report] = scan_bytes(archive(parts), "book.xlsx")
+    assert report.not_checked

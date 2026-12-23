@@ -79,6 +79,19 @@ def test_exit_codes(tmp_path, capsys):
     assert main([str(tmp_path / "missing")]) == 2
 
 
+@pytest.mark.parametrize("name, content", [
+    ("a.xlsx", archive({"xl/workbook.xml": "<workbook/>"})),
+    ("a.pptx", archive({"ppt/presentation.xml": "<presentation/>"})),
+    ("a.odt", archive({"mimetype": "application/vnd.oasis.opendocument.text", "content.xml": "<a/>"})),
+    ("a.rtf", b"{\\rtf1 Shown}"),
+    ("a.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(600)),
+], ids=lambda value: value if isinstance(value, str) else "")
+def test_a_document_that_is_not_supported_is_not_a_clean_result(tmp_path, capsys, name, content):
+    (tmp_path / name).write_bytes(content)
+    assert main([str(tmp_path / name)]) == 2
+    assert "0 suspicious, 1 not checked" in capsys.readouterr().out
+
+
 def test_visible_text(tmp_path, capsys):
     page, out = tmp_path / "a.html", tmp_path / "out.txt"
     page.write_text("<p>Shown</p><p hidden>secret</p>")

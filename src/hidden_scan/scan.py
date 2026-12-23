@@ -53,14 +53,21 @@ def scan_bytes(data: bytes, name: str, _depth: int = 0) -> list[Report]:
                 docx.scan(data, report)
                 if not report.not_checked:
                     return [report, *_scan_members(z, docx.other_files(z), name, _depth)]
-            elif any(n.startswith(("ppt/", "xl/")) for n in names) or "mimetype" in names and b"opendocument" in z.read("mimetype"):
-                report.not_checked, report.unsupported = "this type is not supported", True
+            elif folder := next((f for f in ("ppt/", "xl/") if any(n.startswith(f) for n in names)), ""):
+                report.not_checked = "this type is not supported"
+                return [report, *_scan_members(z, docx.other_files(z, folder), name, _depth)]
+            elif "mimetype" in names and b"opendocument" in z.read("mimetype"):
+                report.not_checked = "this type is not supported"
             else:
                 return _scan_zip(z, name, _depth)
         elif data.startswith(b"%PDF-") or ext == ".pdf":
             pdf.scan(data, report)
-        elif (text := _decode(data)) is None or text.startswith("{\\rtf"):
-            report.not_checked, report.unsupported = "this type is not supported", True
+        elif data.startswith(b"\xd0\xcf\x11\xe0"):       # .doc, .xls, .ppt and .msg
+            report.not_checked = "this type is not supported"
+        elif (text := _decode(data)) is None:
+            report.not_checked, report.no_document = "this type is not supported", True
+        elif text.startswith("{\\rtf"):
+            report.not_checked = "this type is not supported"
         else:
             kind = MARKUP.get(ext, "text")
             if kind == "text" and re.match(r"\s*(<!doctype html|<html\b)", text[:2000], re.I):

@@ -10,7 +10,7 @@ from . import invisible
 from .report import Report
 from .scan import scan_path
 
-EPILOG = "Exit code: 0 nothing suspicious, 1 something suspicious found, 2 a file could not be checked or wrong usage."
+EPILOG = "Exit code: 0 nothing suspicious, 1 something suspicious found, 2 a document could not be checked or wrong usage."
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
         _print(reports, args.show)
     if any(r.suspicious for r in reports):
         return 1
-    return 2 if any(r.not_checked and not r.unsupported for r in reports) else 0
+    return 2 if any(r.not_checked and not r.no_document for r in reports) else 0
 
 
 def _name(report: Report) -> str:

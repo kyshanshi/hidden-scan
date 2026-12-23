@@ -42,7 +42,7 @@ hidden-scan report.docx --visible-text clean.txt
 
 The last one writes only the text a reader can see, so a model can be given `clean.txt` instead of the original.
 
-The exit code is 0 if nothing suspicious was found (files of unsupported types are listed as not checked), 1 if something was, and 2 if a file could not be checked or the command was wrong.
+The exit code is 0 if nothing suspicious was found, 1 if something was, and 2 if a document could not be checked, for example because its type is not supported, or the command was wrong. Pictures, programs and the like are listed as not checked but do not change the exit code.
 
 From Python:
 
