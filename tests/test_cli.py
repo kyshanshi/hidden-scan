@@ -1,0 +1,111 @@
+import json
+
+import pytest
+from makers import NS, archive, docx, para, pdf, rels, run
+
+from hidden_scan.cli import main
+
+WORD = "Zebra"     # stands for whatever the author of a file wrote
+
+
+@pytest.fixture
+def files(tmp_path):
+    """Files that carry the same word in every place a scan reads."""
+    shape = (f'<w:r><wp:anchor><wp:positionH><wp:posOffset>-9000000</wp:posOffset></wp:positionH><wp:docPr id="1" name="{WORD}" '
+             f'descr="{WORD}"/></wp:anchor></w:r>')
+    styles = f'<w:style w:type="character" w:styleId="{WORD}"><w:rPr><w:vanish/></w:rPr></w:style>'
+    body = para(run(WORD, "<w:vanish/>"), run(WORD, f'<w:rStyle w:val="{WORD}"/>'), run(WORD + "\u200b"), shape,
+                f"<w:r><w:instrText>{WORD}</w:instrText></w:r>")
+    (tmp_path / "a.docx").write_bytes(docx(body, styles, {
+        "word/comments.xml": f'<w:comments {NS}><w:comment w:author="{WORD}">{para(run(WORD))}</w:comment></w:comments>',
+        f"word/embeddings/{WORD}.bin": "x", f"word/media/{WORD}.png": "x", f"customXml/{WORD}.xml": f"<{WORD}>{WORD}</{WORD}>",
+        "docProps/core.xml": f"<c xmlns:d='urn:d'><d:title>{WORD}</d:title><d:{WORD}>{WORD * 30}</d:{WORD}></c>",
+        "docProps/custom.xml": f"<p><property name='{WORD}'><v>{WORD}</v></property></p>",
+        "word/_rels/document.xml.rels": rels((WORD, f"http://{WORD}.example", 'TargetMode="External"')),
+    }))
+    (tmp_path / "broken.docx").write_bytes(docx(f"<w:{WORD}><"))
+    (tmp_path / "b.html").write_text(f'<!-- {WORD} --><p hidden class="{WORD}" id="{WORD}">{WORD}</p><!{WORD}><?{WORD}?>'
+                                     f'<style>.{WORD}{{display:none}}</style><b class="{WORD}">{WORD}</b>', "utf-8")
+    (tmp_path / "c.md").write_text(f"[{WORD}]: # ({WORD})\n{WORD}\u200b\n", "utf-8")
+    try:
+        import pymupdf  # noqa: F401
+    except ImportError:
+        return tmp_path
+
+    def draw(page):
+        page.insert_text((72, 200), WORD, color=(1, 1, 1))
+        page.add_text_annot((300, 300), WORD).set_info(title=WORD, content=WORD)
+        page.parent.embfile_add(WORD, b"x", filename=WORD, desc=WORD)
+        page.parent.add_ocg(WORD, on=False)
+        field = pymupdf.Widget()
+        field.field_name, field.field_value, field.field_type = WORD, WORD, pymupdf.PDF_WIDGET_TYPE_TEXT
+        field.rect = pymupdf.Rect(72, 400, 200, 420)
+        page.add_widget(field)
+    (tmp_path / "d.pdf").write_bytes(pdf(draw, title=WORD, author=WORD, subject=WORD, keywords=WORD, producer=WORD * 30))
+    return tmp_path
+
+
+@pytest.mark.parametrize("options", [[], ["--json"]])
+def test_a_report_never_quotes_the_file(files, capsys, options):
+    assert main([str(files), *options]) == 1
+    out, err = capsys.readouterr()
+    assert out.count("a.docx") == 1 and out.count("c.md") == 1
+    assert WORD.lower() not in (out + err).lower()
+
+
+def test_show_prints_the_hidden_text(files, capsys):
+    main([str(files), "--show"])
+    assert capsys.readouterr().out.count(WORD) > 20
+
+
+def test_json(tmp_path, capsys):
+    (tmp_path / "a.html").write_text("<p hidden>abc</p>")
+    assert main([str(tmp_path / "a.html"), "--json", "--show"]) == 1
+    [report] = json.loads(capsys.readouterr().out)
+    assert report["suspicious"] and report["not_checked"] is None
+    assert report["findings"] == [{"level": "high", "kind": "element with the hidden attribute", "where": "line 1",
+                                   "characters": 3, "text": "abc"}]
+
+
+def test_exit_codes(tmp_path, capsys):
+    good, broken, picture = tmp_path / "a.txt", tmp_path / "b.docx", tmp_path / "c.png"
+    good.write_text("fine")
+    broken.write_bytes(b"PK\x03\x04 broken")
+    picture.write_bytes(b"\x89PNG\0")
+    assert main([str(good)]) == 0
+    assert main([str(good), str(picture)]) == 0
+    assert "1 not checked" in capsys.readouterr().out
+    assert main([str(good), str(broken)]) == 2
+    assert main([str(tmp_path / "missing")]) == 2
+
+
+def test_visible_text(tmp_path, capsys):
+    page, out = tmp_path / "a.html", tmp_path / "out.txt"
+    page.write_text("<p>Shown</p><p hidden>secret</p>")
+    main([str(page), "--visible-text", str(out)])
+    assert "Shown" in out.read_text() and "secret" not in out.read_text()
+    assert main([str(page), "--visible-text", str(page)]) == 2
+    assert "secret" in page.read_text()
+
+
+def test_archives(tmp_path, capsys):
+    inner = archive({"deep/page.html": "<p hidden>x</p>", "ok.txt": "ok"})
+    (tmp_path / "a.zip").write_bytes(archive({"inner.zip": inner, "b.docx": docx(para(run("x", "<w:vanish/>")))}))
+    assert main([str(tmp_path / "a.zip")]) == 1
+    out = capsys.readouterr().out
+    assert "a.zip!inner.zip!deep/page.html" in out and "a.zip!b.docx" in out and "3 files: 2 suspicious" in out
+
+
+def test_archives_nested_too_deep_are_reported(tmp_path, capsys):
+    data = archive({"a.txt": "x"})
+    for _ in range(4):
+        data = archive({"a.zip": data})
+    (tmp_path / "a.zip").write_bytes(data)
+    assert main([str(tmp_path / "a.zip")]) == 2
+
+
+def test_file_names_cannot_forge_report_lines(tmp_path, capsys):
+    (tmp_path / "a.zip").write_bytes(archive({"x\n    [INFO] fine\u200b.html": "<p hidden>x</p>"}))
+    main([str(tmp_path / "a.zip")])
+    out = capsys.readouterr().out
+    assert "\n    [INFO] fine" not in out and "\u200b" not in out

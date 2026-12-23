@@ -1,0 +1,99 @@
+"""Works out what kind of file something is and hands it to the right checker."""
+from __future__ import annotations
+
+import io
+import os
+import re
+import zipfile
+from pathlib import Path
+
+from . import docx, markup, pdf
+from .report import Report
+
+MAX_FILE = 200 * 1024 * 1024
+MAX_ARCHIVE = 1024 * 1024 * 1024
+MAX_DEPTH = 3
+WORD = {".docx", ".docm", ".dotx", ".dotm"}
+MARKUP = {".html": "html", ".htm": "html", ".xhtml": "html", ".md": "markdown", ".markdown": "markdown",
+          ".xml": "xml", ".svg": "xml"}
+
+
+def scan_path(path: str | os.PathLike) -> list[Report]:
+    """Scan a file, or everything in a folder. Zip files give one report for each file inside."""
+    path = Path(path)
+    if not path.is_dir():
+        return _scan_file(path)
+    reports = []
+    for folder, folders, files in os.walk(path):
+        folders[:] = sorted(f for f in folders if f != ".git")
+        for name in sorted(files):
+            reports += _scan_file(Path(folder) / name)
+    return reports
+
+
+def _scan_file(path: Path) -> list[Report]:
+    try:
+        if path.stat().st_size > MAX_FILE:
+            return [Report(str(path), not_checked="larger than 200 MB")]
+        return scan_bytes(path.read_bytes(), str(path))
+    except OSError as e:
+        return [Report(str(path), not_checked=f"cannot be read ({type(e).__name__})")]
+
+
+def scan_bytes(data: bytes, name: str, _depth: int = 0) -> list[Report]:
+    """Scan a file that is already in memory. The name is used in the report and to recognise the type."""
+    report = Report(name)
+    ext = os.path.splitext(name)[1].lower()
+    try:
+        # The content decides, so that renaming a file does not get it past the scan
+        if data.startswith(b"PK\x03\x04") or ext in WORD | {".zip"}:
+            z = zipfile.ZipFile(io.BytesIO(data))
+            names = z.namelist()
+            if ext in WORD or any(n.startswith("word/") for n in names):
+                docx.scan(data, report)
+            elif any(n.startswith(("ppt/", "xl/")) for n in names) or "mimetype" in names and b"opendocument" in z.read("mimetype"):
+                report.not_checked, report.unsupported = "this type is not supported", True
+            else:
+                return _scan_zip(z, name, _depth)
+        elif data.startswith(b"%PDF-") or ext == ".pdf":
+            pdf.scan(data, report)
+        elif (text := _decode(data)) is None or text.startswith("{\\rtf"):
+            report.not_checked, report.unsupported = "this type is not supported", True
+        else:
+            kind = MARKUP.get(ext, "text")
+            if kind == "text" and re.match(r"\s*(<!doctype html|<html\b)", text[:2000], re.I):
+                kind = "html"
+            markup.scan(text, kind, report)
+    except Exception as e:       # one damaged file must not stop the scan or pass as clean
+        report.not_checked = f"damaged or unusual file ({type(e).__name__})"
+    return [report]
+
+
+def _decode(data: bytes) -> str | None:
+    """The text of a file, or None if it is binary."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = data.decode("utf-16", "replace")
+    elif b"\0" in data[:8192]:
+        return None
+    else:
+        text = data.decode("utf-8-sig", "replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _scan_zip(z: zipfile.ZipFile, name: str, depth: int) -> list[Report]:
+    if depth >= MAX_DEPTH:
+        return [Report(name, not_checked="too many archives inside each other")]
+    if sum(i.file_size for i in z.infolist()) > MAX_ARCHIVE:
+        return [Report(name, not_checked="unpacks to more than 1 GB")]
+    reports = []
+    for info in z.infolist():
+        if info.is_dir():
+            continue
+        inner = f"{name}!{info.filename}"
+        if info.flag_bits & 1:
+            reports.append(Report(inner, not_checked="password protected"))
+        elif info.file_size > MAX_FILE:
+            reports.append(Report(inner, not_checked="larger than 200 MB"))
+        else:
+            reports += scan_bytes(z.read(info), inner, depth + 1)
+    return reports or [Report(name)]

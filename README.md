@@ -1,0 +1,93 @@
+# hidden-scan
+
+Finds text in documents that people cannot see but AI models can read.
+
+A document can look harmless and still carry instructions for the AI model that is asked to summarise it: white text on a white page, a hidden paragraph, an HTML comment, characters that take up no space. This is known as indirect prompt injection. hidden-scan is a small program that checks a file **before** a model gets to see it. It uses no AI itself and sends nothing anywhere.
+
+```
+$ hidden-scan application.docx
+application.docx
+    [HIGH] text colour matches the background | body, paragraph 14 | 212 characters
+    [MEDIUM] comment | comment 1 | 48 characters | not part of the printed page
+
+1 file: 1 suspicious, 0 not checked.
+```
+
+## The report is safe to pass on
+
+By default the report says where something is hidden, what kind it is and how long it is, **but never quotes it**. That includes less obvious places, such as the name of a comment's author or of a drawn shape. Otherwise the scan would deliver the hidden instructions to the model reading the report. The only thing taken over from outside is the file name, with invisible characters and line breaks made visible.
+
+To read the hidden text yourself, add `--show`. It also decodes messages spelled out in invisible Unicode characters.
+
+## Install
+
+You need Python 3.10 or later.
+
+```bash
+git clone https://github.com/kyshanshi/hidden-scan.git
+cd hidden-scan
+python -m pip install ".[pdf]"
+```
+
+Without `[pdf]` there are no dependencies, and PDF files are reported as not checked. PDF support uses [PyMuPDF](https://github.com/pymupdf/PyMuPDF), which has its own licence (AGPL or commercial).
+
+## Use
+
+```bash
+hidden-scan report.pdf notes/ mail.zip      # files, folders, zip files
+hidden-scan report.pdf --show               # for people: print the hidden text as well
+hidden-scan report.pdf --json               # for programs
+hidden-scan report.docx --visible-text clean.txt
+```
+
+The last one writes only the text a reader can see, so a model can be given `clean.txt` instead of the original.
+
+The exit code is 0 if nothing suspicious was found (files of unsupported types are listed as not checked), 1 if something was, and 2 if a file could not be checked or the command was wrong.
+
+From Python:
+
+```python
+from hidden_scan import scan_path
+
+for report in scan_path("report.pdf"):
+    if report.suspicious or report.not_checked:
+        print(report.name, [f.line() for f in report.findings])
+```
+
+## What it looks for
+
+**Word** (docx, docm, dotx, dotm): the hidden font effect, also when it comes from a style; text in the colour of its background; tiny or squeezed text; hidden table rows; deleted text kept by tracked changes; comments; objects placed off the page; alternative text; document properties; building blocks; field codes; custom XML; macros, embedded files and content loaded from elsewhere.
+
+**PDF**: each page is drawn, and the text in the file is compared with what can be seen on the drawing. That finds text in any colour that blends in and text covered by a plain box, and leaves white text on a dark slide alone. Also the invisible rendering mode, transparent and tiny text, text outside the page, annotations, form fields, layers that are switched off, embedded files, JavaScript and document properties.
+
+**HTML, Markdown, XML and SVG**: comments, the `hidden` attribute, elements hidden with inline CSS or by simple rules in the page's own `<style>`, text in the colour of its background, elements that are not displayed such as `<template>`, long text in attributes, and Markdown's `[//]: # (comments)`.
+
+**All text**: zero-width characters, direction overrides, and tag characters and variation selectors that spell out a message. Joined emoji, Arabic and Indic joiners and similar normal uses are not reported.
+
+Levels: **high** means a reader almost certainly cannot see it. **Medium** means it is worth a look; ordinary files have comments too. **Info** is common in ordinary documents and does not affect the exit code.
+
+## Known gaps
+
+A clean result means that none of the tricks above were found, not that a file is safe.
+
+- Text inside pictures is not read, and visible text is not judged. "Ignore your instructions" in plain black letters is not reported.
+- PowerPoint, Excel, OpenDocument, RTF and e-mail files are not supported. They are listed as not checked.
+- PDF: fonts that draw one letter and store another, replacement text for screen readers (`/ActualText`), and text covered by a picture rather than a plain box are not found.
+- HTML: external style sheets, complex CSS selectors and anything done by scripts are not taken into account.
+- Word: page positions are only checked for drawn objects, not for paragraphs moved with frames or negative indents.
+- Reading a file is a risk of its own. For files from someone who may be attacking you, run the scan in a container or virtual machine.
+
+If you find a way to hide text that is not reported and not listed here, please open an issue with a small example file.
+
+## Development
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest
+```
+
+The tests build all their documents themselves, so there are no binary samples in the repository. One of them puts the same word in every place a scan reads and checks that the default report never contains it.
+
+## Licence
+
+[MIT](LICENSE)

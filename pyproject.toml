@@ -1,0 +1,27 @@
+[project]
+name = "hidden-scan"
+version = "0.1.0"
+description = "Finds text in documents that people cannot see but AI models can read"
+requires-python = ">=3.10"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "tyshanshi" }]
+dependencies = []
+
+[project.optional-dependencies]
+pdf = ["pymupdf>=1.24"]
+dev = ["pytest>=8", "pymupdf>=1.24"]
+
+[project.scripts]
+hidden-scan = "hidden_scan.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
