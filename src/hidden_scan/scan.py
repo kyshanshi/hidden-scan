@@ -7,7 +7,7 @@ import re
 import zipfile
 from pathlib import Path
 
-from . import docx, markup, pdf, pptx, xlsx
+from . import docx, markup, odf, pdf, pptx, xlsx
 from .report import Report
 
 MAX_FILE = 200 * 1024 * 1024
@@ -15,7 +15,9 @@ MAX_ARCHIVE = 1024 * 1024 * 1024
 MAX_DEPTH = 3
 WORD = {".docx", ".docm", ".dotx", ".dotm"}
 POWERPOINT = {".pptx", ".pptm", ".ppsx", ".ppsm", ".potx", ".potm"}
+OPENDOCUMENT = {".odt", ".ott", ".odm", ".odp", ".otp", ".odg", ".otg", ".ods", ".ots"}
 EXCEL = {".xlsx", ".xlsm", ".xltx", ".xltm", ".xlam"}
+FLAT_ODF = re.compile(rb"<\w{0,20}:?document\b[^>]{0,5000}urn:oasis:names:tc:opendocument:xmlns:office:1\.0")
 MARKUP = {".html": "html", ".htm": "html", ".xhtml": "html", ".md": "markdown", ".markdown": "markdown",
           ".xml": "xml", ".svg": "xml"}
 
@@ -48,7 +50,7 @@ def scan_bytes(data: bytes, name: str, _depth: int = 0) -> list[Report]:
     ext = os.path.splitext(name)[1].lower()
     try:
         # The content decides, so that renaming a file does not get it past the scan
-        if data.startswith(b"PK\x03\x04") or ext in WORD | POWERPOINT | EXCEL | {".zip"}:
+        if data.startswith(b"PK\x03\x04") or ext in WORD | POWERPOINT | EXCEL | OPENDOCUMENT | {".zip"}:
             z = zipfile.ZipFile(io.BytesIO(data))
             names = z.namelist()
             folder = "word/" if ext in WORD else "ppt/" if ext in POWERPOINT else "xl/" if ext in EXCEL else next(
@@ -60,8 +62,9 @@ def scan_bytes(data: bytes, name: str, _depth: int = 0) -> list[Report]:
             elif folder:
                 (pptx if folder == "ppt/" else xlsx).scan(data, report)
                 return [report, *_scan_members(z, docx.other_files(z, folder), name, _depth)]
-            elif "mimetype" in names and b"opendocument" in z.read("mimetype"):
-                report.not_checked = "this type is not supported"
+            elif ext in OPENDOCUMENT or "mimetype" in names and b"opendocument" in z.read("mimetype"):
+                odf.scan(data, report)
+                return [report, *_scan_members(z, odf.other_files(z), name, _depth)]
             else:
                 return _scan_zip(z, name, _depth)
         elif data.startswith(b"%PDF-") or ext == ".pdf":
@@ -76,7 +79,10 @@ def scan_bytes(data: bytes, name: str, _depth: int = 0) -> list[Report]:
             kind = MARKUP.get(ext, "text")
             if kind == "text" and re.match(r"\s*(<!doctype html|<html\b)", text[:2000], re.I):
                 kind = "html"
-            markup.scan(text, kind, report)
+            if b"<" in data[:200] and FLAT_ODF.search(data[:5000]):
+                odf.scan_flat(odf.parse(data), report)
+            else:
+                markup.scan(text, kind, report)
     except Exception as e:       # one damaged file must not stop the scan or pass as clean
         report.not_checked = f"damaged or unusual file ({type(e).__name__})"
     return [report]

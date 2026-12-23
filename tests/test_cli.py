@@ -1,8 +1,8 @@
 import json
 
 import pytest
-from makers import (BINARY, CORE, CUSTOM, NS, PNS, SNS, archive, box, cell, docx, fill, look, para, pdf, pptx, rels, run, sheet, slide,
-                    words, xlsx)
+from makers import (BINARY, CORE, CUSTOM, NS, ONS, PNS, SNS, archive, box, cell, docx, fill, look, odf, ostyle, para, pdf, pptx, rels, run,
+                    sheet, slide, words, xlsx)
 
 from hidden_scan.cli import main
 
@@ -45,6 +45,21 @@ def files(tmp_path):
             "xl/comments1.xml": f'<comments {SNS}><authors><author>{WORD}</author></authors><commentList><comment ref="{WORD}" authorId="0">'
                                 f"<text><t>{WORD}</t></text></comment></commentList></comments>",
             "xl/sharedStrings.xml": f"<sst {SNS}><si><t>{WORD}</t></si></sst>", f"xl/media/{WORD}.png": BINARY}))
+    frame = (f'<draw:frame draw:name="{WORD}" draw:style-name="{WORD}" draw:layer="Invisible"><draw:text-box><text:p>{WORD}</text:p>'
+             f'</draw:text-box><svg:title>{WORD}</svg:title><svg:desc>{WORD}</svg:desc></draw:frame>')
+    styles = ostyle(WORD, "text", text='fo:color="#ffffff"') + ostyle("Gone", "table", table='table:display="false"')
+    text = (f'<text:p><text:span text:style-name="{WORD}">{WORD}</text:span>{WORD}\u200b<office:annotation><dc:creator>{WORD}</dc:creator>'
+            f'<text:p>{WORD}</text:p></office:annotation><text:bookmark text:name="{(WORD + " ") * 30}"/><text:{WORD} text:display="none">{WORD}'
+            f'</text:{WORD}><text:a office:title="{WORD * 30}" xlink:href="https://{WORD}.example">{WORD}</text:a>{frame}</text:p>')
+    (tmp_path / "g.odt").write_bytes(odf(f'{WORD}<text:section text:name="{WORD}" text:display="none">{text}</text:section>{text}', styles, extra={
+        "meta.xml": f'<office:document-meta {ONS}><office:meta><dc:title>{WORD}</dc:title><meta:user-defined meta:name="{WORD}">{WORD}'
+                    f"</meta:user-defined><meta:{WORD}>{WORD * 60}</meta:{WORD}></office:meta></office:document-meta>",
+        f"Pictures/{WORD}.png": BINARY, f"Basic/{WORD}.xml": f'<s:module xmlns:s="http://openoffice.org/2000/script">{WORD}</s:module>'}))
+    page = f'<draw:page draw:name="{WORD}">{frame}<presentation:notes>{frame}</presentation:notes></draw:page>'
+    (tmp_path / "h.odp").write_bytes(odf(page, kind="presentation"))
+    table = (f'<table:table table:name="{WORD}" {{}}><table:table-row><table:table-cell office:string-value="{WORD * 2}" '
+             f'table:formula="&quot;{WORD * 9}&quot;">{text}</table:table-cell></table:table-row></table:table>')
+    (tmp_path / "i.ods").write_bytes(odf(table.format("") + table.format('table:style-name="Gone"'), styles, kind="spreadsheet"))
     (tmp_path / "b.html").write_text(f'<!-- {WORD} --><p hidden class="{WORD}" id="{WORD}">{WORD}</p><!{WORD}><?{WORD}?>'
                                      f'<style>.{WORD}{{display:none}}</style><b class="{WORD}">{WORD}</b>', "utf-8")
     (tmp_path / "c.md").write_text(f"[{WORD}]: # ({WORD})\n{WORD}\u200b\n", "utf-8")
@@ -102,7 +117,6 @@ def test_exit_codes(tmp_path, capsys):
 
 @pytest.mark.parametrize("name, content", [
     ("a.xlsb", archive({"xl/workbook.bin": b"\x83\x01\0"})),
-    ("a.odt", archive({"mimetype": "application/vnd.oasis.opendocument.text", "content.xml": "<a/>"})),
     ("a.rtf", b"{\\rtf1 Shown}"),
     ("a.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(600)),
 ], ids=lambda value: value if isinstance(value, str) else "")

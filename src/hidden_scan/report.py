@@ -72,6 +72,26 @@ class Report:
             note += f", {smuggled} of them can spell out a hidden message"
         self.add("high" if smuggled or n >= 5 else "medium", "invisible characters", where, text, note)
 
+    def add_pieces(self, pieces: list[tuple[str, str, str]], where: str) -> None:
+        """Report a paragraph given as pieces of text, why each cannot be seen ('' if it can), and a note if that is not certain."""
+        groups: list[list] = []
+        current: list | None = None
+        for text, reason, note in pieces:
+            if not reason:
+                current = None
+            elif current is not None and current[:2] == [reason, note]:
+                current[2] += text
+            else:
+                current = [reason, note, text]
+                groups.append(current)
+        for reason, note, text in groups:
+            if text.strip() or invisible.count(text):
+                self.add("medium" if note else "high", reason, where, text, note)
+        shown = "".join(text for text, reason, note in pieces if not reason or note)
+        self.add_invisible(shown, where)
+        if (clean := invisible.strip(shown)).strip():
+            self.visible.append(clean)
+
     @property
     def suspicious(self) -> bool:
         return any(f.level in ("high", "medium") for f in self.findings)

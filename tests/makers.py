@@ -153,6 +153,36 @@ def xlsx(*sheets, looks=(), states=(), extra=None, links=(), names="", rules=())
     return archive({**parts, **(extra or {})})
 
 
+OASIS = "urn:oasis:names:tc:opendocument:xmlns:"
+ONS = " ".join(f'xmlns:{short}="{OASIS}{name}:1.0"' for short, name in (
+    ("office", "office"), ("style", "style"), ("text", "text"), ("table", "table"), ("draw", "drawing"), ("presentation", "presentation"),
+    ("meta", "meta"), ("number", "datastyle"), ("form", "form"), ("fo", "xsl-fo-compatible"), ("svg", "svg-compatible"),
+    ("config", "config"), ("script", "script"))) + (
+    ' xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xlink="http://www.w3.org/1999/xlink"'
+    ' xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"')
+PAGE_STYLE = ('<style:page-layout style:name="L"><style:page-layout-properties fo:page-width="960pt" fo:page-height="540pt"/>'
+              "</style:page-layout>")
+
+
+def ostyle(name, family, attributes="", **props):
+    """A style. The properties are given by their kind, as in text='fo:color="#ffffff"'."""
+    inside = "".join(f"<style:{kind.replace('_', '-')}-properties {value}/>" for kind, value in props.items())
+    return f'<style:style style:name="{name}" style:family="{family}" {attributes}>{inside}</style:style>'
+
+
+def odf(body, styles="", common="", masters="", kind="text", extra=None):
+    """An OpenDocument file. `styles` are those of the content, `common` and `masters` go into styles.xml."""
+    return archive({
+        "mimetype": f"application/vnd.oasis.opendocument.{kind}",
+        "content.xml": f"<office:document-content {ONS}><office:automatic-styles>{styles}</office:automatic-styles><office:body>"
+                       f"<office:{kind}>{body}</office:{kind}></office:body></office:document-content>",
+        "styles.xml": f"<office:document-styles {ONS}><office:styles>{common}</office:styles><office:automatic-styles>{PAGE_STYLE}{styles}"
+                      f"</office:automatic-styles><office:master-styles>{masters}</office:master-styles></office:document-styles>",
+        "META-INF/manifest.xml": f'<manifest:manifest xmlns:manifest="{OASIS}manifest:1.0"/>',
+        **(extra or {}),
+    })
+
+
 def pdf(draw, **metadata):
     """A one-page PDF. draw(page) puts something on it."""
     import pymupdf
