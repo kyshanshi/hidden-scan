@@ -1,6 +1,6 @@
 """Files that are packed together with a Word document but are not part of it."""
 import pytest
-from makers import NS, archive, docx, para, run
+from makers import NS, archive, box, docx, para, pptx, run, slide, words
 
 from hidden_scan import scan_bytes
 
@@ -65,7 +65,12 @@ def test_the_usual_parts_of_a_document_are_not_reported_as_other_files():
     assert sorted((f.level, f.kind) for f in report.findings) == [("info", "pictures"), ("medium", "embedded files")]
 
 
-@pytest.mark.parametrize("folder", ["xl/", "ppt/"])
+def test_other_files_next_to_a_presentation_are_scanned():
+    reports = scan_bytes(pptx(slide(box(words("Shown"))), extra={"notes.html": HTML, "ppt/media/image1.png": PNG}), "a.pptx")
+    assert [(r.name, r.suspicious, r.not_checked) for r in reports] == [("a.pptx", False, ""), ("a.pptx!notes.html", True, "")]
+
+
+@pytest.mark.parametrize("folder", ["xl/"])
 def test_other_files_next_to_an_unsupported_document_are_scanned(folder):
     reports = scan_bytes(archive({f"{folder}a.xml": f'<a xmlns="{OFFICE}/a"/>', "notes.html": HTML}), "mixed.zip")
     assert [r.name for r in reports] == ["mixed.zip", "mixed.zip!notes.html"]

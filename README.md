@@ -58,6 +58,8 @@ for report in scan_path("report.pdf"):
 
 **Word** (docx, docm, dotx, dotm): the hidden font effect, also when it comes from a style; text in the colour of its background; tiny or squeezed text; hidden table rows; deleted text kept by tracked changes; comments; objects placed off the page; alternative text; document properties; building blocks; field codes; custom XML; macros, embedded files and content loaded from elsewhere.
 
+**PowerPoint** (pptx, pptm, ppsx, ppsm, potx, potm): text in the colour of what is behind it, with colours taken from the theme, layout and master; transparent or tiny text; hidden objects and objects placed off the slide, also in groups; text covered by another object; hidden slides and slides left in the file that are not part of the presentation; speaker notes and comments; merged table cells; long text in layouts; substitutes for newer kinds of objects; and alternative text, properties, macros and the like as in Word.
+
 **PDF**: each page is drawn, and the text in the file is compared with what can be seen on the drawing. That finds text in any colour that blends in and text covered by a plain box, and leaves white text on a dark slide alone. Also the invisible rendering mode, transparent and tiny text, text outside the page, annotations, form fields, layers that are switched off, embedded files, JavaScript and document properties.
 
 **HTML, Markdown, XML and SVG**: comments, the `hidden` attribute, elements hidden with inline CSS or by simple rules in the page's own `<style>`, text in the colour of its background, elements that are not displayed such as `<template>`, long text in attributes, and Markdown's `[//]: # (comments)`.
@@ -71,10 +73,11 @@ Levels: **high** means a reader almost certainly cannot see it. **Medium** means
 A clean result means that none of the tricks above were found, not that a file is safe.
 
 - Text inside pictures is not read, and visible text is not judged. "Ignore your instructions" in plain black letters is not reported.
-- PowerPoint, Excel, OpenDocument, RTF and e-mail files are not supported. They are listed as not checked.
+- Excel, OpenDocument, RTF and e-mail files are not supported. They are listed as not checked.
 - PDF: fonts that draw one letter and store another, replacement text for screen readers (`/ActualText`), and text covered by a picture rather than a plain box are not found.
 - HTML: external style sheets, complex CSS selectors and anything done by scripts are not taken into account.
 - Word: page positions are only checked for drawn objects, not for paragraphs moved with frames or negative indents.
+- PowerPoint: the look of text in diagrams and charts, and what animations hide, are not checked. White text on a picture or gradient is taken to be readable.
 - Reading a file is a risk of its own. For files from someone who may be attacking you, run the scan in a container or virtual machine.
 
 If you find a way to hide text that is not reported and not listed here, please open an issue with a small example file.

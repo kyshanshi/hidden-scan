@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from makers import BINARY, CORE, CUSTOM, NS, archive, docx, para, pdf, rels, run
+from makers import BINARY, CORE, CUSTOM, NS, PNS, archive, box, docx, fill, para, pdf, pptx, rels, run, slide, words
 
 from hidden_scan.cli import main
 
@@ -24,6 +24,16 @@ def files(tmp_path):
         "word/_rels/document.xml.rels": rels((WORD, f"http://{WORD}.example", 'TargetMode="External"')),
     }))
     (tmp_path / "broken.docx").write_bytes(docx(f"<w:{WORD}><"))
+    named = box(words(WORD), hidden=True).replace('name="Box"', f'name="{WORD}" descr="{WORD}" title="{WORD}"')
+    link = f'<a:hlinkClick r:id="r1" tooltip="{WORD * 30}"/>'
+    (tmp_path / "e.pptx").write_bytes(pptx(
+        slide(named, box(words(WORD, fill("FFFFFF"))), box(words(WORD + "\u200b", link)), box(words(WORD), at=(-900, 0, 9, 9))),
+        slide(box(words(WORD)), props=f'show="0" name="{WORD}"'), layout=[box(words(WORD * 50), ph='<p:ph type="title"/>')],
+        links=[("notesSlide", "../notesSlides/notesSlide1.xml", "")], extra={
+            "ppt/notesSlides/notesSlide1.xml": slide(box(words(WORD)), kind="notes"), "ppt/slides/slide9.xml": slide(box(words(WORD))),
+            "ppt/comments/comment1.xml": f'<p:cmLst {PNS}><p:cm name="{WORD}"><p:text>{WORD}</p:text></p:cm></p:cmLst>',
+            "ppt/tags/tag1.xml": f'<p:tagLst {PNS}><p:tag name="{WORD}" val="{WORD}"/></p:tagLst>',
+            f"ppt/embeddings/{WORD}.bin": BINARY, f"ppt/media/{WORD}.png": BINARY}))
     (tmp_path / "b.html").write_text(f'<!-- {WORD} --><p hidden class="{WORD}" id="{WORD}">{WORD}</p><!{WORD}><?{WORD}?>'
                                      f'<style>.{WORD}{{display:none}}</style><b class="{WORD}">{WORD}</b>', "utf-8")
     (tmp_path / "c.md").write_text(f"[{WORD}]: # ({WORD})\n{WORD}\u200b\n", "utf-8")
@@ -49,7 +59,7 @@ def files(tmp_path):
 def test_a_report_never_quotes_the_file(files, capsys, options):
     assert main([str(files), *options]) == 1
     out, err = capsys.readouterr()
-    assert out.count("a.docx") == 1 and out.count("c.md") == 1
+    assert out.count("a.docx") == out.count("e.pptx") == out.count("c.md") == 1
     assert WORD.lower() not in (out + err).lower()
 
 
@@ -81,7 +91,6 @@ def test_exit_codes(tmp_path, capsys):
 
 @pytest.mark.parametrize("name, content", [
     ("a.xlsx", archive({"xl/workbook.xml": "<workbook/>"})),
-    ("a.pptx", archive({"ppt/presentation.xml": "<presentation/>"})),
     ("a.odt", archive({"mimetype": "application/vnd.oasis.opendocument.text", "content.xml": "<a/>"})),
     ("a.rtf", b"{\\rtf1 Shown}"),
     ("a.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(600)),

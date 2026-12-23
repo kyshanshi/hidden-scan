@@ -7,13 +7,14 @@ import re
 import zipfile
 from pathlib import Path
 
-from . import docx, markup, pdf
+from . import docx, markup, pdf, pptx
 from .report import Report
 
 MAX_FILE = 200 * 1024 * 1024
 MAX_ARCHIVE = 1024 * 1024 * 1024
 MAX_DEPTH = 3
 WORD = {".docx", ".docm", ".dotx", ".dotm"}
+POWERPOINT = {".pptx", ".pptm", ".ppsx", ".ppsm", ".potx", ".potm"}
 MARKUP = {".html": "html", ".htm": "html", ".xhtml": "html", ".md": "markdown", ".markdown": "markdown",
           ".xml": "xml", ".svg": "xml"}
 
@@ -46,15 +47,20 @@ def scan_bytes(data: bytes, name: str, _depth: int = 0) -> list[Report]:
     ext = os.path.splitext(name)[1].lower()
     try:
         # The content decides, so that renaming a file does not get it past the scan
-        if data.startswith(b"PK\x03\x04") or ext in WORD | {".zip"}:
+        if data.startswith(b"PK\x03\x04") or ext in WORD | POWERPOINT | {".zip"}:
             z = zipfile.ZipFile(io.BytesIO(data))
             names = z.namelist()
-            if ext in WORD or any(n.startswith("word/") for n in names):
+            folder = "word/" if ext in WORD else "ppt/" if ext in POWERPOINT else next(
+                (f for f in ("word/", "ppt/", "xl/") if any(n.startswith(f) for n in names)), "")
+            if folder == "word/":
                 docx.scan(data, report)
                 if not report.not_checked:
                     return [report, *_scan_members(z, docx.other_files(z), name, _depth)]
-            elif folder := next((f for f in ("ppt/", "xl/") if any(n.startswith(f) for n in names)), ""):
-                report.not_checked = "this type is not supported"
+            elif folder:
+                if folder == "ppt/":
+                    pptx.scan(data, report)
+                else:
+                    report.not_checked = "this type is not supported"
                 return [report, *_scan_members(z, docx.other_files(z, folder), name, _depth)]
             elif "mimetype" in names and b"opendocument" in z.read("mimetype"):
                 report.not_checked = "this type is not supported"
