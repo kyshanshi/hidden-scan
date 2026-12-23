@@ -60,6 +60,14 @@ def files(tmp_path):
     table = (f'<table:table table:name="{WORD}" {{}}><table:table-row><table:table-cell office:string-value="{WORD * 2}" '
              f'table:formula="&quot;{WORD * 9}&quot;">{text}</table:table-cell></table:table-row></table:table>')
     (tmp_path / "i.ods").write_bytes(odf(table.format("") + table.format('table:style-name="Gone"'), styles, kind="spreadsheet"))
+    hidden = "".join(rf"{{\*\{name} {WORD}}}{{\*\{name} {(WORD + ' ') * 30}}}" for name in (
+        WORD, "template", "docvar", "bkmkstart", "objclass", "generator", "atnauthor", "annotation", "pntext", "ffdeftext", "xmlnstbl"))
+    names = "".join(rf"{{\sp{{\sn {name}}}{{\sv {(WORD + ' ') * 30}}}}}" for name in ("wzName", "wzDescription", "gtextUNICODE", WORD))
+    (tmp_path / "j.rtf").write_text(
+        rf"{{\rtf1{{\fonttbl{{\f0 {WORD * 30};}}}}{{\colortbl;\red255\green255\blue255;}}{{\info{{\title {WORD}}}{{\{WORD} {WORD}}}}}{hidden}"
+        rf"{{\*\userprops{{\propname {WORD}}}{{\staticval {WORD}}}}}{{\header\v {WORD}}}\pard {{\cf1 {WORD}}}{{\deleted {WORD}}}{WORD}\u8203?\par"
+        rf"{{\field{{\*\fldinst {WORD}}}{{\fldrslt {WORD}}}}}{{\shp{{\*\shpinst\shpleft-9000{names}{{\shptxt {WORD}}}}}{{\shprslt {WORD}2}}}}"
+        rf"\uc99\u8226 {(WORD + ' ') * 16}}}{WORD}", "ascii")
     (tmp_path / "b.html").write_text(f'<!-- {WORD} --><p hidden class="{WORD}" id="{WORD}">{WORD}</p><!{WORD}><?{WORD}?>'
                                      f'<style>.{WORD}{{display:none}}</style><b class="{WORD}">{WORD}</b>', "utf-8")
     (tmp_path / "c.md").write_text(f"[{WORD}]: # ({WORD})\n{WORD}\u200b\n", "utf-8")
@@ -117,7 +125,6 @@ def test_exit_codes(tmp_path, capsys):
 
 @pytest.mark.parametrize("name, content", [
     ("a.xlsb", archive({"xl/workbook.bin": b"\x83\x01\0"})),
-    ("a.rtf", b"{\\rtf1 Shown}"),
     ("a.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(600)),
 ], ids=lambda value: value if isinstance(value, str) else "")
 def test_a_document_that_is_not_supported_is_not_a_clean_result(tmp_path, capsys, name, content):

@@ -7,7 +7,7 @@ import re
 import zipfile
 from pathlib import Path
 
-from . import docx, markup, odf, pdf, pptx, xlsx
+from . import docx, markup, odf, pdf, pptx, rtf, xlsx
 from .report import Report
 
 MAX_FILE = 200 * 1024 * 1024
@@ -69,12 +69,12 @@ def scan_bytes(data: bytes, name: str, _depth: int = 0) -> list[Report]:
                 return _scan_zip(z, name, _depth)
         elif data.startswith(b"%PDF-") or ext == ".pdf":
             pdf.scan(data, report)
+        elif m := re.match(rb"(\xef\xbb\xbf)?\s*(?=\{\\rt)", data):
+            rtf.scan(data[m.end():], report)
         elif data.startswith(b"\xd0\xcf\x11\xe0"):       # .doc, .xls, .ppt and .msg
             report.not_checked = "this type is not supported"
         elif (text := _decode(data)) is None:
             report.not_checked, report.no_document = "this type is not supported", True
-        elif text.startswith("{\\rtf"):
-            report.not_checked = "this type is not supported"
         else:
             kind = MARKUP.get(ext, "text")
             if kind == "text" and re.match(r"\s*(<!doctype html|<html\b)", text[:2000], re.I):

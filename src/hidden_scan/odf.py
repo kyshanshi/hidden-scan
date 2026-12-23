@@ -931,7 +931,7 @@ def scan_properties(root: ET.Element, report: Report) -> None:
                 number += 1
                 label = el.get("meta:name") or ""
                 if text or len(label) > 40:
-                    report.add("medium" if max(len(text), len(label)) > 40 else "info", "custom document property", f"property {number}",
+                    report.add("medium" if docx.is_long_property(label, text) else "info", "custom document property", f"property {number}",
                                text, "", label)
             elif text and el.tag in limits:
                 report.add("medium" if len(text) > limits[el.tag] else "info", "document property", name, text)

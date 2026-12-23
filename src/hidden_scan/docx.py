@@ -38,7 +38,7 @@ HIGHLIGHTS = {"yellow": "FFFF00", "green": "00FF00", "cyan": "00FFFF", "magenta"
 FIELD_CODES = re.compile(
     r"\s*(ADDIN|ASK|AUTHOR|AUTONUM\w*|BIBLIOGRAPHY|CITATION|CREATEDATE|DATE|DOCPROPERTY|EMBED|EQ|FILENAME|FORM\w+|HYPERLINK"
     r"|IF|INCLUDE\w+|INDEX|LINK|MERGEFIELD|NOTEREF|NUMPAGES|NUMWORDS|PAGE|PAGEREF|PRINTDATE|QUOTE|REF|SAVEDATE|SECTION"
-    r"|SECTIONPAGES|SEQ|STYLEREF|SYMBOL|TA|TC|TIME|TITLE|TOA|TOC|XE|=)(\s|\\|$)", re.I)
+    r"|SECTIONPAGES|SEQ|SHAPE|STYLEREF|SYMBOL|TA|TC|TIME|TITLE|TOA|TOC|XE|=)(\s|\\|$)", re.I)
 PART_LABELS = {"document": "body", "hdr": "header", "ftr": "footer", "footnotes": "footnotes", "endnotes": "endnotes",
                "comments": "comments", "glossaryDocument": "building blocks"}
 LOADED_ON_OPEN = {"attachedTemplate": "template", "image": "image", "oleObject": "object", "frame": "frame",
@@ -515,8 +515,13 @@ def scan_properties(z: zipfile.ZipFile, names: list[str], report: Report) -> Non
             text = "".join(prop.itertext()).strip()
             label = prop.get("name") or ""
             if text or len(label) > 40:
-                report.add("medium" if max(len(text), len(label)) > 40 else "info", "custom document property",
+                report.add("medium" if is_long_property(label, text) else "info", "custom document property",
                            f"property {i}", text, "", label)
+
+
+def is_long_property(name: str, value: str) -> bool:
+    """Whether a custom property is worth a look. The labels that companies use to classify files have long names."""
+    return len(value) > 40 or len(name) > 40 and not re.fullmatch(r"MSIP_Label_[0-9a-f-]{36}_\w{1,20}", name)
 
 
 def scan_package(z: zipfile.ZipFile, names: list[str], report: Report) -> None:
