@@ -75,7 +75,8 @@ Levels: **high** means a reader almost certainly cannot see it. **Medium** means
 A clean result means that none of the tricks above were found, not that a file is safe.
 
 - Text inside pictures is not read, and visible text is not judged. "Ignore your instructions" in plain black letters is not reported.
-- OpenDocument, RTF, e-mail and binary Office files (doc, xls, xlsb, ppt) are not supported. They are listed as not checked.
+- OpenDocument, RTF and binary Office files (doc, xls, xlsb, ppt) are not supported. They are listed as not checked.
+- E-mail (eml, mbox) is only read as plain text: invisible characters are found, but hidden parts of a web page in it, encoded text and attachments are not, and the message can still count as clean.
 - PDF: a font is only reported if most of its letters look wrong, so a few exchanged letters are not found. Only A to Z and digits are compared. Ornate script fonts and symbol fonts can be reported by mistake: 6 of 414 fonts were in a test.
 - HTML: external style sheets, complex CSS selectors and anything done by scripts are not taken into account.
 - Word: page positions are only checked for drawn objects, not for paragraphs moved with frames or negative indents.
