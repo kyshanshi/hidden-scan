@@ -174,7 +174,11 @@ class _Mail:
 
     def content(self, part: Message, report: Report) -> bytes:
         """The decoded content. Text between encoded data is dropped by mail programs."""
-        if str(part.get("content-transfer-encoding", "")).strip().lower() == "base64" and isinstance(payload := part.get_payload(), str):
+        raw = str(part.get("Content-Transfer-Encoding", ""))
+        encoding = raw.strip()
+        if encoding != raw:  # Python 3.10 keeps whitespace when choosing the decoder in get_payload().
+            part.replace_header("Content-Transfer-Encoding", encoding)
+        if encoding.lower() == "base64" and isinstance(payload := part.get_payload(), str):
             lines = [line for line in payload.splitlines() if len(line.split()) > 2]
             if lines:
                 report.add("medium", "text among binary data", "encoded part", _raw("\n".join(lines)), "mail programs do not show it")

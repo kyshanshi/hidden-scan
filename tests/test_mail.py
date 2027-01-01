@@ -70,6 +70,7 @@ def test_hidden_text_in_the_web_page():
 
 @pytest.mark.parametrize("content, encoding", [
     (b64(f"<p hidden>{SECRET}</p>"), "base64"), (f"<p hidden=3D''>{SECRET[:6]}=\n{SECRET[6:]}</p>", "quoted-printable"),
+    (f"=3Cp hidden=3E{SECRET}=3C/p=3E", "Quoted-Printable\t"),
     (f"<p hidden>{SECRET}</p>", "8bit"), (b64(f"<p hidden>{SECRET}</p>"), "BASE64 ")])
 def test_encoded_content(content, encoding):
     assert [f[3] for f in found(scan(part(content, "text/html", f"Content-Transfer-Encoding: {encoding}")))] == [SECRET]
@@ -108,11 +109,12 @@ def test_the_subject_is_decoded():
     assert [(f[1], f[2]) for f in found(reports)] == [("high", "invisible characters")]
 
 
-def test_attachments_and_attached_messages():
+@pytest.mark.parametrize("encoding", ["base64", "Base64 \t"])
+def test_attachments_and_attached_messages(encoding):
     word = docx(para(run(SECRET, "<w:vanish/>")))
     attached = HEAD + part(f"<p hidden>{SECRET}</p>", "text/html")
     message = multipart(
-        part(b64(word), "application/octet-stream", "Content-Transfer-Encoding: base64", 'Content-Disposition: attachment; filename="a.docx"'),
+        part(b64(word), "application/octet-stream", f"Content-Transfer-Encoding: {encoding}", 'Content-Disposition: attachment; filename="a.docx"'),
         part(f"<p hidden>{SECRET}</p>", "text/plain", "Content-Disposition: attachment; filename*=utf-8''b%2Ehtml"),
         part(attached, "message/rfc822"),
         part(b64(attached), "message/rfc822", "Content-Transfer-Encoding: base64"))
